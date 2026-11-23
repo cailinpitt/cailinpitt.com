@@ -20,9 +20,9 @@ interface Env {
   STRAVA_REFRESH_TOKEN: string
 
   /**
-   * Free key from eia.gov/opendata, for weekly gas prices. Optional: without it
-   * the Worker uses EIA's shared, rate-limited DEMO_KEY.
-   * Set with: wrangler secret put EIA_API_KEY
+   * Free key from data.bls.gov/registrationEngine, for gas prices. Optional:
+   * without it the Worker uses the keyless API, limited per IP.
+   * Set with: wrangler secret put BLS_API_KEY
    */
-  EIA_API_KEY?: string
+  BLS_API_KEY?: string
 }

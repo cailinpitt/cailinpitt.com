@@ -1,7 +1,7 @@
 // D1 reads for the /activity API. Same shape as worker-watching's store:
 // straight from D1 behind the edge cache, no precomputed blobs.
 
-import { CAR_MPG, gasSaved, priceOn, type WeekPrice } from './gas'
+import { CAR_MPG, gasSaved, priceOn, type MonthPrice } from './gas'
 
 /** Kinds a caller may filter on; mirrors ActivityKind in strava.ts. */
 const KINDS = new Set(['ride', 'ebike', 'lift', 'walk', 'run', 'yoga', 'climb', 'dance', 'scooter', 'other'])
@@ -43,7 +43,7 @@ export interface Activity {
   batteryEnd: number | null
   /** Scooter rides only: watt-hours used across both batteries, or null. */
   energyWh: number | null
-  /** Scooter rides only: dollars of gas the same miles would have cost, at that week's price. */
+  /** Scooter rides only: dollars of gas the same miles would have cost, at that month's Atlanta price. */
   gasSaved?: number | null
 }
 
@@ -63,9 +63,9 @@ export interface ScooterTotals {
   fullWh: number | null
   /** Average over rides with an energy figure, or null before the first. */
   whPerMi: number | null
-  /** Gas a car would have burned on these miles, each ride at its week's price; null without prices. */
+  /** Gas a car would have burned on these miles, each ride at its month's price; null without prices. */
   gasSaved: number | null
-  /** The latest weekly price used, dollars per gallon. */
+  /** The latest monthly Atlanta price, dollars per gallon. */
   gasPrice: number | null
 }
 
@@ -150,10 +150,10 @@ function decodeCursor(raw: string | null): [string, string] | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && /^(scooter-)?\d+$/.test(id) ? [date, id] : null
 }
 
-/** Prices each scooter ride's miles at its week's gas price; one query, and only when there's a scooter ride. */
+/** Prices each scooter ride's miles at its month's gas price; one query, and only when there's a scooter ride. */
 async function withGasSaved(db: D1Database, activities: Activity[]): Promise<Activity[]> {
   if (!activities.some((a) => a.kind === 'scooter')) return activities
-  const { results } = await db.prepare('SELECT week, price FROM gas_prices ORDER BY week').all<WeekPrice>()
+  const { results } = await db.prepare('SELECT week AS month, price FROM gas_prices ORDER BY week').all<MonthPrice>()
   const prices = results ?? []
   if (!prices.length) return activities
   return activities.map((a) =>
@@ -303,13 +303,13 @@ export async function buildBundle(db: D1Database, year: number): Promise<MovingB
     db
       .prepare(`SELECT start_date, distance_mi FROM activities WHERE kind = 'scooter'`)
       .all<{ start_date: string; distance_mi: number }>(),
-    db.prepare('SELECT week, price FROM gas_prices ORDER BY week').all<WeekPrice>(),
+    db.prepare('SELECT week AS month, price FROM gas_prices ORDER BY week').all<MonthPrice>(),
   ])
-  const weekly = prices.results ?? []
+  const monthly = prices.results ?? []
   const saved = scooter
     ? gasSaved(
         (rides.results ?? []).map((r) => ({ startDate: r.start_date, distanceMi: r.distance_mi })),
-        weekly,
+        monthly,
         scooter.odometer_mi,
       )
     : null
@@ -330,7 +330,7 @@ export async function buildBundle(db: D1Database, year: number): Promise<MovingB
           fullWh: scooter.full_wh ?? null,
           whPerMi,
           gasSaved: saved,
-          gasPrice: weekly.length ? weekly[weekly.length - 1].price : null,
+          gasPrice: monthly.length ? monthly[monthly.length - 1].price : null,
         }
       : null,
     counts: {

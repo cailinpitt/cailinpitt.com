@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseScooterRide, parseScooterStatus } from '../worker-moving/src/manual'
-import { gasSaved, parseEiaPrices, priceOn } from '../worker-moving/src/gas'
+import { gasSaved, parseBlsPrices, priceOn } from '../worker-moving/src/gas'
 import { avgSpeed, batteryDrop, drivingSaved, efficiency, fullChargeRange, rideGasSaved, kindIcon, measure, summary, type Activity } from '../src/lib/moving'
 
 const body = (over: Record<string, unknown> = {}) => ({
@@ -135,35 +135,45 @@ describe('scooter efficiency', () => {
 
 describe('gas prices', () => {
   const prices = [
-    { week: '2026-11-02', price: 3.7 },
-    { week: '2026-11-09', price: 3.6 },
-    { week: '2026-11-16', price: 3.4 },
+    { month: '2026-09-01', price: 3.7 },
+    { month: '2026-10-01', price: 3.6 },
+    { month: '2026-11-01', price: 3.4 },
   ]
 
-  it('reads the EIA response, whose values are strings', () => {
+  it('reads the BLS response, oldest first, skipping the annual average and missing months', () => {
     const body = {
-      response: {
-        data: [
-          { period: '2026-11-16', value: '3.436' },
-          { period: '2026-11-09', value: null },
-          { period: 'bad', value: '3.5' },
+      status: 'REQUEST_SUCCEEDED',
+      Results: {
+        series: [
+          {
+            data: [
+              { year: '2026', period: 'M10', value: '3.763' },
+              { year: '2026', period: 'M09', value: '-' },
+              { year: '2025', period: 'M13', value: '3.1' },
+              { year: '2025', period: 'M12', value: '2.779' },
+            ],
+          },
         ],
       },
     }
-    expect(parseEiaPrices(body)).toEqual([{ week: '2026-11-16', price: 3.436 }])
-    expect(parseEiaPrices({ error: 'no key' })).toEqual([])
+    expect(parseBlsPrices(body)).toEqual([
+      { month: '2025-12-01', price: 2.779 },
+      { month: '2026-10-01', price: 3.763 },
+    ])
+    expect(parseBlsPrices({ status: 'REQUEST_NOT_PROCESSED', Results: {} })).toEqual([])
   })
 
-  it('uses the week a date falls in, or the earliest week before the data starts', () => {
-    expect(priceOn('2026-11-12', prices)).toBe(3.6)
-    expect(priceOn('2026-11-16', prices)).toBe(3.4)
-    expect(priceOn('2026-10-01', prices)).toBe(3.7)
+  it('uses the month a date falls in, the latest month out, or the earliest before the data starts', () => {
+    expect(priceOn('2026-10-19', prices)).toBe(3.6)
+    expect(priceOn('2026-11-01', prices)).toBe(3.4)
+    expect(priceOn('2026-12-20', prices)).toBe(3.4)
+    expect(priceOn('2026-08-01', prices)).toBe(3.7)
   })
 
-  it('prices each ride at its week, and older odometer miles at the first ride\'s week', () => {
+  it('prices each ride at its month, and older odometer miles at the first ride\'s month', () => {
     const rides = [
       { startDate: '2026-11-17', distanceMi: 22 },
-      { startDate: '2026-11-03', distanceMi: 22 },
+      { startDate: '2026-09-03', distanceMi: 22 },
     ]
     // 22 mi at 3.70 + 22 mi at 3.40 + 66 older mi at 3.70, all at 22 mpg
     expect(gasSaved(rides, prices, 110)).toBeCloseTo(3.7 + 3.4 + 3 * 3.7, 2)

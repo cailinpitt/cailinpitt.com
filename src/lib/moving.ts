@@ -42,7 +42,7 @@ export interface Activity {
   batteryEnd?: number | null
   /** Scooter rides only: watt-hours used across both batteries. */
   energyWh?: number | null
-  /** Scooter rides only: dollars of gas the same miles would have cost, at that week's price. */
+  /** Scooter rides only: dollars of gas the same miles would have cost, at that month's Atlanta price. */
   gasSaved?: number | null
 }
 
@@ -71,9 +71,9 @@ export interface ScooterTotals {
   fullWh?: number | null
   /** Average over the rides that have an energy figure. */
   whPerMi?: number | null
-  /** Gas money saved, each ride priced at its week's regional average. */
+  /** Gas money saved, each ride priced at its month's Atlanta average. */
   gasSaved?: number | null
-  /** The latest weekly gas price, dollars per gallon. */
+  /** The latest monthly Atlanta gas price, dollars per gallon. */
   gasPrice?: number | null
 }
 
@@ -264,8 +264,8 @@ export function batteryDrop(activity: Activity): string | null {
 
 // What the same miles would have cost in a typical gas car. EPA's typical passenger
 // vehicle: about 22 mpg and 400 g of CO2 per mile. Charging the scooter isn't
-// subtracted; it costs well under a cent a mile. The Worker prices gas from weekly
-// EIA averages (ScooterTotals.gasSaved); GAS_PRICE is only the fallback.
+// subtracted; it costs well under a cent a mile. The Worker prices gas from monthly
+// BLS Atlanta averages (ScooterTotals.gasSaved); GAS_PRICE is only the fallback.
 const CAR_MPG = 22
 const CAR_CO2_LB_PER_MI = 400 / 453.592
 export const GAS_PRICE = 3.45
