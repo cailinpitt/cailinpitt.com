@@ -6119,6 +6119,48 @@ a.comment-name:hover {
 @keyframes wf-spin-in { from { opacity: 0; transform: scale(0.4) rotate(-90deg); } }
 .ws-slide .wf-shape { animation: wf-spin-in 0.8s both cubic-bezier(0.2, 1.2, 0.5, 1); }
 
+/* ---- /listening's December callout ---- */
+.wf-callout {
+  display: block;
+  margin: 0 0 2.5rem;
+  border-radius: 22px;
+  overflow: hidden;
+  text-decoration: none;
+  transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+.wf-callout:hover { transform: rotate(-0.6deg) scale(1.01); }
+.wf-callout:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+.wf-callout .wf { border-radius: inherit; min-height: 15rem; }
+.wf-callout .wf-body { gap: 0.75rem; padding: 1.5rem 1.4rem 1.6rem; }
+.wf-callout-title {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+}
+.wf-callout .wf-year { font-size: clamp(4.2rem, 3rem + 8vw, 6.5rem); }
+.wf-callout-sub {
+  font-weight: 900;
+  font-size: clamp(2rem, 1.5rem + 3vw, 3rem);
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.wf-callout .wf-detail { font-size: 1rem; }
+/* The intro's squiggle sits bottom-left, under the text; in the callout tuck it bottom-right. */
+.wf-callout .wf-shape-squiggle { top: auto; bottom: 1.25rem; left: auto; right: -2.5rem; width: 10rem; }
+/* The button look without being a second link — the whole tile is the link. */
+.wf-callout-play {
+  align-self: flex-start;
+  margin: 0.4rem 0 0;
+  font-size: var(--step-0);
+  padding: 0.6rem 1.3rem 0.6rem 0.7rem;
+  border-color: #fff;
+  box-shadow: 4px 4px 0 #ff4fa3;
+}
+.wf-callout:hover .wf-callout-play { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 #ff4fa3; }
+.wf-callout .wf-play-icon { width: 1.9rem; height: 1.9rem; }
+
 /* Keyboard and screen-reader controls; the tap zones do this for touch. */
 .ws-sr {
   position: absolute;
@@ -6144,7 +6186,9 @@ a.comment-name:hover {
 @media (prefers-reduced-motion: reduce) {
   .wf-shape,
   .ws-slide *,
-  .wf-open { animation: none !important; transition: none !important; }
+  .wf-open,
+  .wf-callout,
+  .wf-callout * { animation: none !important; transition: none !important; }
 }
 
 .wrapped-more {

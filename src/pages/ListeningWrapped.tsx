@@ -54,7 +54,7 @@ export function Component() {
         description={`Cailin Pitt's ${year} in music — top artists, tracks and genres, listening time, and the patterns behind them.`}
         path={`/listening/wrapped/${year}`}
         // The one /listening sub-page with its own card.
-        card={{ kicker: 'Listening', meta: `${year} in review` }}
+        card={{ kicker: 'Listening', meta: `${year} in review`, layout: 'wrapped', year }}
       />
       <section className="listening wrapped">
         <header className="wrapped-header">

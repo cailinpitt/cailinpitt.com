@@ -27,7 +27,7 @@ function sizeOf(value: string): 'xl' | 'l' | 'm' | 's' {
   return 's'
 }
 
-function ShapeArt({ shape }: { shape: Shape }) {
+export function ShapeArt({ shape }: { shape: Shape }) {
   // Decorative only; accent-coloured via currentColor.
   const common = { className: `wf-shape wf-shape-${shape}`, 'aria-hidden': true, focusable: false } as const
   switch (shape) {
@@ -371,4 +371,41 @@ function usePrefersReducedMotion(): boolean {
     return () => mq.removeEventListener('change', on)
   }, [])
   return reduced
+}
+
+/**
+ * True during December, the month a year's wrapped is worth shouting about. Decided after
+ * mount, never during render: pages are prerendered, so a render-time check would bake in
+ * whatever month the build ran and then mismatch on hydration.
+ */
+export function useIsWrappedSeason(): boolean {
+  const [season, setSeason] = useState(false)
+  useEffect(() => {
+    setSeason(new Date().getMonth() === 11)
+  }, [])
+  return season
+}
+
+/** /listening's December banner — the wrapped page's own visual language, in one tile. */
+export function WrappedCallout({ year, teaser }: { year: string; teaser?: string | null }) {
+  return (
+    <Link className="wf-callout" to={`/listening/wrapped/${year}`} aria-label={`See my ${year} wrapped`}>
+      <div className="wf wf-tile wf-intro">
+        <ShapeArt shape="burst" />
+        <ShapeArt shape="squiggle" />
+        <div className="wf-body">
+          <p className="wf-kicker">Out now</p>
+          <p className="wf-callout-title">
+            <span className="wf-year">{year}</span>
+            <span className="wf-callout-sub">wrapped</span>
+          </p>
+          {teaser && <p className="wf-detail">{teaser}</p>}
+          <span className="wf-play wf-callout-play" aria-hidden="true">
+            <span className="wf-play-icon">→</span>
+            See my {year}
+          </span>
+        </div>
+      </div>
+    </Link>
+  )
 }

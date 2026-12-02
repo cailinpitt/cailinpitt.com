@@ -12,6 +12,10 @@ interface OgCard {
   meta?: string
   /** Absolute URL of a photograph to run full-bleed behind the title. */
   photo?: string
+  /** A layout of its own instead of paper/photo — the wrapped pages' loud one. */
+  layout?: 'wrapped'
+  /** For layout 'wrapped': the year whose stats go on the card. */
+  year?: string
 }
 
 interface SeoProps {

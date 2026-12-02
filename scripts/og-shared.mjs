@@ -23,6 +23,9 @@ export async function loadFonts() {
     { name: 'Serif', weight: 600, style: 'normal', data: await fontFile('source-serif-4', 'source-serif-4-latin-600-normal.woff') },
     { name: 'Sans', weight: 400, style: 'normal', data: await fontFile('inter', 'inter-latin-400-normal.woff') },
     { name: 'Sans', weight: 500, style: 'normal', data: await fontFile('inter', 'inter-latin-500-normal.woff') },
+    // Heavy weights for the wrapped card's display type.
+    { name: 'Sans', weight: 800, style: 'normal', data: await fontFile('inter', 'inter-latin-800-normal.woff') },
+    { name: 'Sans', weight: 900, style: 'normal', data: await fontFile('inter', 'inter-latin-900-normal.woff') },
     { name: 'Mono', weight: 400, style: 'normal', data: await fontFile('jetbrains-mono', 'jetbrains-mono-latin-400-normal.woff') },
     { name: 'Mono', weight: 600, style: 'normal', data: await fontFile('jetbrains-mono', 'jetbrains-mono-latin-600-normal.woff') },
   ]

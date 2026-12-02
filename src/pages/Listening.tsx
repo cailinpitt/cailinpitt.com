@@ -5,6 +5,7 @@ import { CurlHint } from '../components/CurlHint'
 import { ListenLinks } from '../components/ListenLinks'
 import { Art, StatTile, TopAlbums, TopArtists, TopTracks } from '../components/ListeningBits'
 import { listeningYears } from '../lib/listeningYears'
+import { useIsWrappedSeason, WrappedCallout } from '../components/WrappedDeck'
 import { currentKey, urlFor } from '../lib/periodKeys'
 import {
   fetchBundle,
@@ -97,6 +98,8 @@ export function Component() {
     }
   }, [])
 
+  const wrappedSeason = useIsWrappedSeason()
+
   return (
     <>
       <Seo
@@ -114,6 +117,8 @@ export function Component() {
           </p>
           <CurlHint command="curl listening.cailinpitt.com" />
         </header>
+
+        {wrappedSeason && <WrappedCallout year={String(new Date().getFullYear())} teaser={wrappedTeaser(bundle?.year)} />}
 
         {error && !bundle ? (
           <p className="listening-error">Could not load listening data right now. Try again later.</p>
@@ -268,6 +273,18 @@ function OnThisDayYearBlock({ year: y }: { year: OnThisDayYear }) {
       )}
     </li>
   )
+}
+
+/** "69,790 minutes · mostly indie rock" from the bundle's year projection, or null before it loads. */
+function wrappedTeaser(year: Bundle['year'] | undefined): string | null {
+  if (!year || year.key !== String(new Date().getFullYear())) return null
+  const minutes = year.minutes ?? year.hours * 60
+  const parts = [
+    minutes > 0 ? `${formatNumber(minutes)} minutes` : `${formatNumber(year.scrobbles)} plays`,
+    year.newArtists > 0 ? `${formatNumber(year.newArtists)} new artists` : null,
+    year.topGenre ? `mostly ${year.topGenre}` : null,
+  ]
+  return parts.filter(Boolean).join(' · ')
 }
 
 /**

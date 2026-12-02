@@ -24,7 +24,8 @@
 // The ~360 /listening period pages do the same, pointing at /og/listening.jpg.
 // At ~1 card/second they were adding ~6 minutes to every build for URLs nobody
 // shares. See LISTENING_OG_CARD in src/lib/listening.ts. The six wrapped pages
-// are excluded from that and still render their own.
+// are excluded from that and still render their own, in a third layout — see
+// wrappedCard() — that carries the page's colours and the year's numbers.
 
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -99,6 +100,100 @@ function photoCard({ title, kicker, meta, src }) {
         row({ alignItems: 'center', marginTop: 22 },
           row({ width: 44, height: 3, background: C.accent, marginRight: 18 }),
           text({ ...META, color: 'rgba(255,255,255,0.85)' }, meta ?? SITE_HOST))))
+  )
+}
+
+// --- the wrapped card ---------------------------------------------------------
+// /listening/wrapped/<year> gets the page's own look rather than paper: navy, a
+// tilted rainbow year, the sunburst and squiggle, and the year's numbers as
+// stickers. Colours mirror the .wf-* palettes in src/styles/global.css.
+
+const LISTENING_API = process.env.LISTENING_API ?? 'https://listening.cailinpitt.com'
+const RAINBOW = 'linear-gradient(100deg, #ff4fa3 0%, #ff6b2c 35%, #ffd21f 65%, #3ad8a0 100%)'
+
+const svgUri = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+const img = (src, style) => ({ type: 'img', props: { src, style: { position: 'absolute', ...style } } })
+
+const BURST = svgUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">${Array.from(
+    { length: 16 },
+    (_, i) => `<rect x="96" y="4" width="8" height="60" rx="4" fill="#ff4fa3" transform="rotate(${i * 22.5} 100 100)"/>`,
+  ).join('')}<circle cx="100" cy="100" r="30" fill="#ff4fa3"/></svg>`,
+)
+const SQUIGGLE = svgUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 120"><path d="M5 60 Q 25 10, 45 60 T 85 60 T 125 60 T 165 60 T 205 60" fill="none" stroke="#c6ff3d" stroke-width="14" stroke-linecap="round"/></svg>`,
+)
+const DOTS = svgUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">${Array.from(
+    { length: 16 },
+    (_, i) => `<circle cx="${25 + (i % 4) * 50}" cy="${25 + Math.floor(i / 4) * 50}" r="10" fill="#ffe45c"/>`,
+  ).join('')}</svg>`,
+)
+
+/**
+ * The year's blob: the baked copy for a finished year, else the API (the current year
+ * isn't baked). Null when neither answers — the card then goes out without stickers
+ * rather than failing a deploy.
+ */
+async function loadYear(year) {
+  for (const dir of [path.join(DIST, 'listening-data'), path.join(ROOT, 'public', 'listening-data')]) {
+    const file = path.join(dir, 'y', `${year}.json`)
+    if (existsSync(file)) return JSON.parse(await readFile(file, 'utf8'))
+  }
+  try {
+    const res = await fetch(`${LISTENING_API}/p/y/${year}.json`, { signal: AbortSignal.timeout(10_000) })
+    return res.ok ? await res.json() : null
+  } catch {
+    return null
+  }
+}
+
+const fmt = (n) => Math.round(n).toLocaleString('en-US')
+
+/** Up to three stickers, in the order the story tells them. */
+function wrappedStickers(stats) {
+  if (!stats || !(stats.scrobbles > 0)) return []
+  const out = []
+  const minutes = stats.listening?.seconds ? stats.listening.seconds / 60 : 0
+  out.push(minutes > 0 ? `${fmt(minutes)} minutes` : `${fmt(stats.scrobbles)} plays`)
+  const top = stats.top?.artists?.[0]?.name
+  if (top) out.push(`${clampText(top, 26)} on top`)
+  if (stats.discovery?.artists > 0) out.push(`${fmt(stats.discovery.artists)} new artists`)
+  return out
+}
+
+const STICKER_COLOURS = [
+  { bg: '#ff4fa3', fg: '#1a0b2e', tilt: -2.5 },
+  { bg: '#c6ff3d', fg: '#14123a', tilt: 1.8 },
+  { bg: '#ffe45c', fg: '#1a0b2e', tilt: -1.2 },
+]
+
+function wrappedCard({ year, stickers }) {
+  return col({ width: W, height: H, position: 'relative', background: '#14123a', overflow: 'hidden' },
+    img(BURST, { width: 460, height: 460, top: -150, right: -130 }),
+    img(SQUIGGLE, { width: 300, height: 180, bottom: 40, right: -40 }),
+    // Bottom right, in the empty corner under the stickers — anywhere higher hits the type.
+    img(DOTS, { width: 104, height: 104, bottom: 22, right: 330 }),
+    col({ position: 'absolute', top: 0, left: 0, width: W, height: H, padding: '48px 60px 46px', justifyContent: 'space-between' },
+      row({},
+        text({ fontFamily: 'Sans', fontWeight: 800, fontSize: 20, letterSpacing: 2.6, textTransform: 'uppercase',
+          color: '#14123a', background: '#ffffff', borderRadius: 999, padding: '8px 20px' }, `${SITE_NAME} · Listening`)),
+      col({},
+        row({ alignItems: 'flex-end' },
+          text({ fontFamily: 'Sans', fontWeight: 900, fontSize: 250, lineHeight: 0.86, letterSpacing: -14,
+            backgroundImage: RAINBOW, backgroundClip: 'text', color: 'transparent', transform: 'rotate(-3deg)',
+            padding: '0 10px' }, year),
+          text({ fontFamily: 'Sans', fontWeight: 900, fontSize: 96, lineHeight: 1, letterSpacing: -4,
+            color: '#ffffff', marginLeft: 22, marginBottom: 14 }, 'wrapped')),
+        row({ marginTop: 34, gap: 16 },
+          ...stickers.map((label, i) => {
+            const c = STICKER_COLOURS[i % STICKER_COLOURS.length]
+            return text({ fontFamily: 'Sans', fontWeight: 900, fontSize: 32, letterSpacing: -0.5,
+              background: c.bg, color: c.fg, borderRadius: 18, padding: '12px 22px',
+              transform: `rotate(${c.tilt}deg)` }, label)
+          }))),
+      text({ fontFamily: 'Sans', fontWeight: 500, fontSize: 21, color: 'rgba(255,255,255,0.75)' },
+        `${SITE_HOST}/listening/wrapped/${year}`))
   )
 }
 
@@ -220,10 +315,15 @@ function cardSpec(html, route) {
     kicker: hint.kicker ?? kickerFor(route),
     meta: hint.meta,
     photo: hint.photo,
+    layout: hint.layout,
+    year: hint.year,
   }
 }
 
 async function render(spec) {
+  if (spec.layout === 'wrapped' && spec.year) {
+    return renderCard(wrappedCard({ year: spec.year, stickers: wrappedStickers(await loadYear(spec.year)) }), fonts)
+  }
   let node
   if (spec.photo) {
     try {
