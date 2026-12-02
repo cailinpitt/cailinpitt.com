@@ -162,7 +162,7 @@ export function renderText(
   lines.push(
     '',
     // No provider named here or anywhere else user-facing — deliberate.
-    c.faint('Rides and lifts, logged as they happen'),
+    c.faint('Workouts and scooter rides, logged as they happen'),
     c.faint('The whole log → https://cailinpitt.com/moving'),
     '',
   )

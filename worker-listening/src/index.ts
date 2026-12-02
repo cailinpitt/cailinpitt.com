@@ -445,6 +445,7 @@ async function getBundle(env: Env): Promise<Bundle> {
           scrobbles: yearBlob.scrobbles,
           artists: yearBlob.artists,
           hours: yearBlob.listening?.seconds ? Math.round(yearBlob.listening.seconds / 3600) : 0,
+          minutes: yearBlob.listening?.seconds ? Math.round(yearBlob.listening.seconds / 60) : 0,
           newArtists: yearBlob.discovery?.artists ?? 0,
           // Same coverage floor the period page and wrapped use.
           topGenre: yearBlob.genreCoverage >= 50 ? (yearBlob.genres?.[0]?.name ?? null) : null,

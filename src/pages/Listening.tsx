@@ -298,10 +298,10 @@ function ThisYear({ year }: { year: Bundle['year'] }) {
           <dt>Artists</dt>
           <dd>{formatNumber(year.artists)}</dd>
         </div>
-        {year.hours > 0 && (
+        {(year.minutes ?? year.hours * 60) > 0 && (
           <div>
-            <dt>Hours</dt>
-            <dd>{formatNumber(year.hours)}</dd>
+            <dt>Minutes</dt>
+            <dd>{formatNumber(year.minutes ?? year.hours * 60)}</dd>
           </div>
         )}
         {year.topGenre && (
@@ -423,6 +423,7 @@ function WindowStats({
         <StatTile label="Albums" value={stats.albums} />
         <StatTile label="Tracks" value={stats.tracks} />
         <StatTile label="Per day" value={stats.perDay} />
+        {!!stats.minutes && <StatTile label="Minutes" value={stats.minutes} />}
       </dl>
 
       <div className="top-grid">

@@ -134,6 +134,10 @@ export interface Card {
   value: string
   /** Optional supporting line. */
   detail?: string
+  /** Runners-up or a breakdown, listed under the detail. */
+  list?: { label: string; sub?: string; note?: string }[]
+  /** Takes a full row — for cards whose list needs the room. */
+  wide?: boolean
 }
 
 /** 17 → "5pm". */
@@ -157,9 +161,45 @@ export function formatSpan(seconds: number): string {
   return `${num(Math.round(hours))} hours`
 }
 
+/** Extra inputs beyond the year blob. Each is optional; a missing one just drops its card. */
+export interface WrappedContext {
+  /** The previous year's blob, for the year-over-year card. */
+  previous?: PeriodStats | null
+  /** This year's month blobs, any order; months not yet built are simply absent. */
+  months?: PeriodStats[]
+  /** Every logged concert; filtered to the year here. */
+  concerts?: { date: string; artists: string[] }[]
+}
+
+// The listening Worker buckets days at a fixed US Central offset (TZ_OFFSET_SECONDS);
+// dates here use the same one so a card can't disagree with the period view by a day.
+const TZ_OFFSET = -18_000
+const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+/** Unix seconds → "March 4", in the Worker's day. */
+export const formatDate = (uts: number) => dateFmt.format((uts + TZ_OFFSET) * 1000)
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** How many runners-up a leaderboard card lists under its winner. */
+const RUNNERS_UP = 4
+
+/** Months with fewer plays than this don't get to name an obsession. */
+const MIN_MONTH_SCROBBLES = 30
+
+/** Signed percent → "up 12%" / "down 8%" / "level". */
+function change(pct: number): string {
+  const rounded = Math.round(pct)
+  if (rounded === 0) return 'level'
+  return `${rounded > 0 ? 'up' : 'down'} ${Math.abs(rounded)}%`
+}
+
+const pctChange = (now: number, before: number) => (before ? ((now - before) / before) * 100 : null)
+
+const days = (s: PeriodStats) => Math.max(1, s.activeDays + s.silentDays)
+
 // Each card is skipped when its data is absent, so this returns a shorter deck rather than
 // one with holes — a period from before enrichment simply has no genre or time card.
-export function buildCards(stats: PeriodStats): Card[] {
+export function buildCards(stats: PeriodStats, ctx: WrappedContext = {}): Card[] {
   const cards: Card[] = []
   if (stats.scrobbles < MIN_SCROBBLES) return cards
 
@@ -171,13 +211,25 @@ export function buildCards(stats: PeriodStats): Card[] {
 
   if (stats.listening?.seconds > 0) {
     const days = stats.listening.seconds / 86_400
+    const minutes = Math.round(stats.listening.seconds / 60)
     cards.push({
       kicker: 'That is',
-      value: formatSpan(stats.listening.seconds),
+      value: `${num(minutes)} minutes`,
       detail:
         days >= 1
-          ? `${days.toFixed(1)} days of music, end to end.`
-          : 'of music, end to end.',
+          ? `${formatSpan(stats.listening.seconds)}, or ${days.toFixed(1)} days of music end to end.`
+          : `${formatSpan(stats.listening.seconds)} of music, end to end.`,
+    })
+  }
+
+  const yoy = yearOverYear(stats, ctx.previous)
+  if (yoy) cards.push(yoy)
+
+  if (stats.first) {
+    cards.push({
+      kicker: 'First play of the year',
+      value: stats.first.track,
+      detail: `${stats.first.artist} · ${formatDate(stats.first.uts)}.`,
     })
   }
 
@@ -187,8 +239,12 @@ export function buildCards(stats: PeriodStats): Card[] {
       kicker: 'Most played artist',
       value: topArtist.name,
       detail: `${num(topArtist.count)} plays — ${topArtist.share}% of everything.`,
+      list: stats.top.artists.slice(1, 1 + RUNNERS_UP).map((a) => ({ label: a.name, note: num(a.count) })),
     })
   }
+
+  const hours = hoursVersusPlays(stats)
+  if (hours) cards.push(hours)
 
   const topTrack = stats.top?.tracks?.[0]
   if (topTrack) {
@@ -196,6 +252,9 @@ export function buildCards(stats: PeriodStats): Card[] {
       kicker: 'On repeat',
       value: topTrack.track,
       detail: `${topTrack.artist} · ${num(topTrack.count)} plays.`,
+      list: stats.top.tracks
+        .slice(1, 1 + RUNNERS_UP)
+        .map((t) => ({ label: t.track, sub: t.artist, note: num(t.count) })),
     })
   }
 
@@ -205,8 +264,14 @@ export function buildCards(stats: PeriodStats): Card[] {
       kicker: 'Most played record',
       value: topAlbum.album,
       detail: `${topAlbum.artist} · ${num(topAlbum.count)} plays.`,
+      list: stats.top.albums
+        .slice(1, 1 + RUNNERS_UP)
+        .map((a) => ({ label: a.album, sub: a.artist, note: num(a.count) })),
     })
   }
+
+  const monthly = monthByMonth(stats, ctx.months)
+  if (monthly) cards.push(monthly)
 
   // Only speak about genre when most of the period is classified — a leading
   // genre drawn from 12% coverage is not a fact about the year.
@@ -218,6 +283,9 @@ export function buildCards(stats: PeriodStats): Card[] {
     })
   }
 
+  const era = eraCard(stats)
+  if (era) cards.push(era)
+
   if (stats.discovery?.artists > 0) {
     cards.push({
       kicker: 'New to me',
@@ -225,6 +293,19 @@ export function buildCards(stats: PeriodStats): Card[] {
       detail: `heard for the first time.`,
     })
   }
+
+  const back = stats.discovery?.returning ?? []
+  if (back.length) {
+    cards.push({
+      kicker: 'Welcome back',
+      value: back[0].name,
+      detail: `back after ${formatGap(back[0].gapDays)} away.`,
+      list: back.slice(1, 1 + RUNNERS_UP).map((r) => ({ label: r.name, note: formatGap(r.gapDays) })),
+    })
+  }
+
+  const live = seenLive(stats, ctx.concerts)
+  if (live) cards.push(live)
 
   if (stats.peakHour !== null && stats.peakWeekday !== null) {
     cards.push({
@@ -260,7 +341,148 @@ export function buildCards(stats: PeriodStats): Card[] {
     })
   }
 
+  const milestone = milestoneCard(stats)
+  if (milestone) cards.push(milestone)
+
+  // The closing bookend. "So far" while the year is still running — it isn't the last yet.
+  if (stats.last) {
+    cards.push({
+      kicker: stats.complete ? 'Last play of the year' : 'Latest play',
+      value: stats.last.track,
+      detail: `${stats.last.artist} · ${formatDate(stats.last.uts)}.`,
+    })
+  }
+
   return cards
+}
+
+// Per day, not totals: the current year is partial, and "down 25% on last year" in
+// December would just be measuring the missing weeks.
+function yearOverYear(stats: PeriodStats, previous: PeriodStats | null | undefined): Card | null {
+  if (!previous || previous.scrobbles < MIN_SCROBBLES) return null
+  const plays = pctChange(stats.scrobbles / days(stats), previous.scrobbles / days(previous))
+  if (plays === null) return null
+  const minutes =
+    stats.listening?.seconds && previous.listening?.seconds
+      ? pctChange(stats.listening.seconds / days(stats), previous.listening.seconds / days(previous))
+      : null
+  const thenTop = previous.top?.artists?.[0]?.name
+  const nowTop = stats.top?.artists?.[0]?.name
+  const parts = [minutes !== null ? `minutes a day ${change(minutes)}` : null]
+  if (thenTop && nowTop) {
+    parts.push(thenTop === nowTop ? `${nowTop} on top both years` : `top artist went from ${thenTop} to ${nowTop}`)
+  }
+  const detail = parts.filter(Boolean).join('; ')
+  return {
+    kicker: `Versus ${previous.key}`,
+    value: `Plays a day ${change(plays)}`,
+    detail: detail ? `${titleCase(detail)}.` : undefined,
+  }
+}
+
+// Plays and hours rank artists differently when one makes long songs; that gap is the
+// interesting part, so this card only appears when it's real (two or more places).
+function hoursVersusPlays(stats: PeriodStats): Card | null {
+  const byTime = stats.listening?.topByTime ?? []
+  const byPlays = (stats.top?.artists ?? []).map((a) => a.name)
+  for (let i = 0; i < Math.min(byTime.length, 5); i++) {
+    const playRank = byPlays.indexOf(byTime[i].name)
+    // Absent from the play chart counts as far below it.
+    const gap = playRank === -1 ? Infinity : playRank - i
+    if (gap >= 2) {
+      return {
+        kicker: 'Most hours, not most plays',
+        value: byTime[i].name,
+        detail:
+          `#${i + 1} by time (${formatSpan(byTime[i].seconds)}) but ` +
+          (playRank === -1 ? 'outside my top plays' : `only #${playRank + 1} by plays`) +
+          ' — long songs.',
+      }
+    }
+  }
+  return null
+}
+
+function monthByMonth(stats: PeriodStats, months: PeriodStats[] | undefined): Card | null {
+  const year = stats.key
+  const list = (months ?? [])
+    // A month only days old can't have an obsession yet.
+    .filter((m) => m.complete || days(m) >= 7)
+    .filter((m) => m.key.startsWith(`${year}-`) && m.scrobbles >= MIN_MONTH_SCROBBLES && m.top?.artists?.[0])
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((m) => ({
+      label: m.top.artists[0].name,
+      note: MONTHS[Number(m.key.slice(5, 7)) - 1] ?? m.key,
+    }))
+  // Fewer than three months isn't a year's arc.
+  if (list.length < 3) return null
+  const distinct = new Set(list.map((m) => m.label)).size
+  return {
+    kicker: 'Month by month',
+    value: distinct === 1 ? list[0].label : `${distinct} obsessions`,
+    detail: distinct === 1 ? 'topped every single month.' : 'my most played artist, each month.',
+    list,
+    wide: true,
+  }
+}
+
+// `decades` is when each artist *began*, not when the record came out, so the copy
+// says "artists who started" rather than "music from".
+function eraCard(stats: PeriodStats): Card | null {
+  const decades = stats.origins?.decades ?? []
+  if (stats.origins?.coverage < 50 || decades.length < 2) return null
+  const top = [...decades].sort((a, b) => b.share - a.share)[0]
+  if (!top || top.share < 25) return null
+  return {
+    kicker: 'My era',
+    value: `The ${top.decade}s`,
+    detail: `${top.share}% of my plays were by artists who got their start then.`,
+  }
+}
+
+function milestoneCard(stats: PeriodStats): Card | null {
+  const ms = stats.milestones ?? []
+  if (!ms.length) return null
+  // The roundest one wins (100,000 over 95,000); ties go to the latest.
+  const roundness = (n: number) => {
+    let r = 0
+    while (n % 10 === 0 && n > 0) {
+      n /= 10
+      r++
+    }
+    return r
+  }
+  const best = [...ms].sort((a, b) => roundness(b.n) - roundness(a.n) || b.n - a.n)[0]
+  return {
+    kicker: 'Milestone',
+    value: `Scrobble #${num(best.n)}`,
+    detail: `${best.track} by ${best.artist}, ${formatDate(best.uts)}.`,
+  }
+}
+
+function seenLive(stats: PeriodStats, concerts: WrappedContext['concerts']): Card | null {
+  const shows = (concerts ?? []).filter((c) => c.date.startsWith(`${stats.key}-`))
+  if (!shows.length) return null
+  const seen = new Set(shows.flatMap((c) => c.artists.map((a) => a.toLowerCase())))
+  const topTen = (stats.top?.artists ?? []).slice(0, 10)
+  const live = topTen.filter((a) => seen.has(a.name.toLowerCase())).map((a) => a.name)
+  const showWord = shows.length === 1 ? 'show' : 'shows'
+  if (!live.length) {
+    return { kicker: 'Seen live', value: `${num(shows.length)} ${showWord}`, detail: 'logged this year.' }
+  }
+  return {
+    kicker: 'Seen live',
+    value: `${live.length} of my top 10`,
+    detail: `across ${num(shows.length)} ${showWord}: ${live.join(', ')}.`,
+  }
+}
+
+/** 2041 → "5 years": whole years, plain words over precision. */
+export function formatGap(days: number): string {
+  const years = days / 365
+  if (years >= 2) return `${Math.floor(years)} years`
+  if (years >= 1) return 'over a year'
+  return `${Math.round(days / 30)} months`
 }
 
 /** Minimal country labelling — the full table lives in the period view. */

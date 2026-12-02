@@ -16,7 +16,7 @@ import {
   type MovingBundle,
 } from '../lib/moving'
 
-const DESCRIPTION = 'Bike rides and lifting sessions Cailin Pitt has logged.'
+const DESCRIPTION = 'Bike rides, runs, lifting sessions and scooter rides Cailin Pitt has logged.'
 
 export function Component() {
   const [bundle, setBundle] = useState<MovingBundle | null>(null)
@@ -48,7 +48,7 @@ export function Component() {
       />
 
       <h1>Moving</h1>
-      <p>Workouts, logged as they happen.</p>
+      <p>Workouts and scooter rides, logged as they happen.</p>
       <CurlHint command="curl moving.cailinpitt.com" />
 
       {error && !bundle ? (
@@ -126,6 +126,10 @@ function sports(bundle: MovingBundle): Sport[] {
       total: fmt(bundle.scooter.odometerMi),
       unit: 'mi',
       detail: scooterDetail(bundle.scooter),
+      year:
+        bundle.scooter.milesThisYear != null
+          ? `${fmt(bundle.scooter.milesThisYear)}\u00a0mi · ${plural(bundle.scooter.ridesThisYear ?? 0, 'ride')}`
+          : undefined,
       note: `Saved $${fmt(bundle.scooter.gasSaved ?? saved.dollars)} in gas, ${fmt(saved.co2Lb)} lb CO₂`,
     })
   }

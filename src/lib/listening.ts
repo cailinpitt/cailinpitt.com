@@ -37,6 +37,8 @@ export interface StatWindow {
   albums: number
   tracks: number
   perDay: number
+  /** Minutes of music, extrapolated over plays of unknown length. Absent on an older Worker. */
+  minutes?: number
   topArtists: ArtistStat[]
   topAlbums: AlbumStat[]
   topTracks: TrackStat[]
@@ -91,6 +93,8 @@ export interface Bundle {
     scrobbles: number
     artists: number
     hours: number
+    /** Absent on an older Worker; fall back to hours × 60. */
+    minutes?: number
     newArtists: number
     topGenre: string | null
   } | null

@@ -45,6 +45,13 @@ export function Headline({ stats }: { stats: PeriodStats }) {
     { label: 'Per day', value: String(stats.perDay), delta: stats.delta.perDay },
     { label: 'Active days', value: `${stats.activeDays}`, delta: null },
   ]
+  // Zero until durations are enriched — no tile rather than a misleading "0".
+  const minutes = listeningMinutes(stats)
+  if (minutes) {
+    tiles.push({ label: 'Minutes', value: formatNumber(minutes), delta: null })
+    const perDay = minutesPerDay(stats)
+    if (perDay) tiles.push({ label: 'Minutes / day', value: formatNumber(perDay), delta: null })
+  }
   return (
     <dl className="period-tiles">
       {tiles.map((t) => (
@@ -505,6 +512,17 @@ export function formatDuration(seconds: number): string {
   return minutes ? `${formatNumber(hours)}h ${minutes}m` : `${formatNumber(hours)}h`
 }
 
+/** Total minutes of music in the period, or 0 before durations exist. */
+export function listeningMinutes(stats: PeriodStats): number {
+  return stats.listening?.seconds ? Math.round(stats.listening.seconds / 60) : 0
+}
+
+/** Averaged over every day of the period so far, silent days included — same basis as "Per day". */
+export function minutesPerDay(stats: PeriodStats): number {
+  const days = stats.activeDays + stats.silentDays
+  return days > 0 ? Math.round(listeningMinutes(stats) / days) : 0
+}
+
 const mmss = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
 
@@ -520,9 +538,11 @@ export function TimeSection({ stats }: { stats: PeriodStats }) {
       </h2>
 
       <div className="time-headline">
-        <strong>{formatDuration(t.seconds)}</strong>
+        <strong>{formatNumber(listeningMinutes(stats))} minutes</strong>
         <span>
-          {days >= 1 ? `${days.toFixed(1)} days of music` : 'of music'} · average track{' '}
+          {formatDuration(t.seconds)}
+          {days >= 1 ? ` · ${days.toFixed(1)} days of music` : ' of music'}
+          {minutesPerDay(stats) > 0 && ` · ${formatNumber(minutesPerDay(stats))} min a day`} · average track{' '}
           {mmss(t.avgTrackSeconds)}
         </span>
       </div>

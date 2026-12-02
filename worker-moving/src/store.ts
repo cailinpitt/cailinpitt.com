@@ -67,6 +67,12 @@ export interface ScooterTotals {
   gasSaved: number | null
   /** The latest monthly Atlanta price, dollars per gallon. */
   gasPrice: number | null
+  /** Logged ride miles this calendar year — odometer miles from before the logger have no date. */
+  milesThisYear: number
+  /** Logged rides this calendar year. */
+  ridesThisYear: number
+  /** Gas saved on this year's logged rides; null without prices. */
+  gasSavedThisYear: number | null
 }
 
 export interface MovingBundle {
@@ -313,6 +319,13 @@ export async function buildBundle(db: D1Database, year: number): Promise<MovingB
         scooter.odometer_mi,
       )
     : null
+  const yearPrefix = `${year}-`
+  const ridesThisYear = (rides.results ?? [])
+    .filter((r) => r.start_date.startsWith(yearPrefix))
+    .map((r) => ({ startDate: r.start_date, distanceMi: r.distance_mi }))
+  const milesThisYear = Math.round(ridesThisYear.reduce((sum, r) => sum + r.distanceMi, 0) * 10) / 10
+  // Odometer = the logged miles, so no undated miles get priced into the year.
+  const savedThisYear = scooter ? gasSaved(ridesThisYear, monthly, milesThisYear) : null
   const whPerMi = efficiency?.wh && efficiency.mi ? Math.round((efficiency.wh / efficiency.mi) * 10) / 10 : null
 
   const thisYear = yearFrom(counts?.by_year, year)
@@ -331,6 +344,9 @@ export async function buildBundle(db: D1Database, year: number): Promise<MovingB
           whPerMi,
           gasSaved: saved,
           gasPrice: monthly.length ? monthly[monthly.length - 1].price : null,
+          milesThisYear,
+          ridesThisYear: ridesThisYear.length,
+          gasSavedThisYear: savedThisYear,
         }
       : null,
     counts: {

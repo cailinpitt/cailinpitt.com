@@ -3,6 +3,7 @@
 // touch D1 or Last.fm.
 
 import type { NowPlaying, Scrobble } from './lastfm'
+import { durationKey, readLookups, type DurationMap } from './enrich'
 
 const DAY = 86_400
 
@@ -31,6 +32,11 @@ export interface StatWindow {
   tracks: number
   /** Average scrobbles per day across the window. */
   perDay: number
+  /**
+   * Minutes of music, extrapolated over plays with no known length the same way
+   * the period blobs do. 0 before durations are enriched; absent on old blobs.
+   */
+  minutes?: number
   topArtists: ArtistStat[]
   topAlbums: AlbumStat[]
   topTracks: TrackStat[]
@@ -64,6 +70,7 @@ export interface Bundle {
     scrobbles: number
     artists: number
     hours: number
+    minutes: number
     newArtists: number
     /** Null unless enough of the year is classified to name one. */
     topGenre: string | null
@@ -93,12 +100,19 @@ function topOf<T>(
 // ~10k rows/refresh. Fetching the 30-day window once (~2k rows) and folding
 // both windows out of it in JS cuts queries 8→1 and rows 5x, and removes the
 // INDEXED BY hazard since there's no GROUP BY for the planner to mis-satisfy.
-export function windowStats(rows: Scrobble[], since: number, days: number): StatWindow {
+export function windowStats(
+  rows: Scrobble[],
+  since: number,
+  days: number,
+  durations: DurationMap = {},
+): StatWindow {
   const artists = new Map<string, { count: number; image: string | null; label: string; row: { name: string } }>()
   const albums = new Map<string, { count: number; image: string | null; label: string; row: { album: string; artist: string } }>()
   const tracks = new Map<string, { count: number; image: string | null; label: string; row: { track: string; artist: string } }>()
 
   let scrobbles = 0
+  let knownPlays = 0
+  let knownSeconds = 0
   const albumKeys = new Set<string>()
 
   const bump = <T>(
@@ -122,6 +136,11 @@ export function windowStats(rows: Scrobble[], since: number, days: number): Stat
   for (const r of rows) {
     if (r.uts < since) continue
     scrobbles++
+    const seconds = durations[durationKey(r.track, r.artist)]
+    if (seconds) {
+      knownPlays++
+      knownSeconds += seconds
+    }
     bump(artists, r.artist, r.artist, { name: r.artist }, r.image)
     bump(tracks, `${r.track}${r.artist}`, r.track, { track: r.track, artist: r.artist }, r.image)
     if (r.album) {
@@ -137,6 +156,8 @@ export function windowStats(rows: Scrobble[], since: number, days: number): Stat
     albums: albumKeys.size,
     tracks: tracks.size,
     perDay: Math.round((scrobbles / days) * 10) / 10,
+    // Scale known seconds up by coverage, matching aggregate.ts's listening.seconds.
+    minutes: knownPlays ? Math.round((knownSeconds * (scrobbles / knownPlays)) / 60) : 0,
     topArtists: topOf(artists) as ArtistStat[],
     topAlbums: topOf(albums) as AlbumStat[],
     topTracks: topOf(tracks) as TrackStat[],
@@ -242,13 +263,17 @@ export async function computeStats(
   const now = Math.floor(Date.now() / 1000)
   const recentDayCount = 10
 
-  const all = await db
-    .prepare(`SELECT ${ROW_COLS} FROM scrobbles WHERE uts >= ?1 ORDER BY uts DESC`)
-    .bind(now - 30 * DAY)
-    .all<Scrobble>()
+  const [all, lookups] = await Promise.all([
+    db
+      .prepare(`SELECT ${ROW_COLS} FROM scrobbles WHERE uts >= ?1 ORDER BY uts DESC`)
+      .bind(now - 30 * DAY)
+      .all<Scrobble>(),
+    // Isolate-cached; a missing blob degrades to {} and minutes read 0.
+    readLookups(env),
+  ])
 
-  const window7 = windowStats(all.results, now - 7 * DAY, 7)
-  const window30 = windowStats(all.results, now - 30 * DAY, 30)
+  const window7 = windowStats(all.results, now - 7 * DAY, 7, lookups.durations)
+  const window30 = windowStats(all.results, now - 30 * DAY, 30, lookups.durations)
 
   // The log needs 11 days, well inside the 30 already fetched.
   const logRows = { results: all.results.filter((r) => r.uts >= now - (recentDayCount + 1) * DAY) }

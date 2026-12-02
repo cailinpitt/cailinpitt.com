@@ -5753,6 +5753,52 @@ a.comment-name:hover {
   font-size: var(--step--1);
   color: var(--muted);
 }
+/* Cards whose list needs the room (month by month) take the whole row. */
+.wrapped-card.wide {
+  grid-column: 1 / -1;
+}
+/* Runners-up under a winner: quieter than the headline, numbered from 2. */
+.wrapped-list {
+  margin: 0.6rem 0 0;
+  padding: 0.6rem 0 0 1.4rem;
+  border-top: 1px solid var(--rule);
+  font-size: var(--step--1);
+  display: grid;
+  gap: 0.25rem;
+}
+.wrapped-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.wrapped-list li::marker {
+  color: var(--muted);
+}
+.wrapped-list-label {
+  overflow-wrap: anywhere;
+}
+.wrapped-list-sub,
+.wrapped-list-note {
+  color: var(--muted);
+}
+.wrapped-list-note {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+/* Month by month: the month is the note, so lead with it and drop the numbers. */
+.wrapped-list.wrapped-grid {
+  list-style: none;
+  padding-left: 0;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  column-gap: 1.5rem;
+}
+.wrapped-list.wrapped-grid li {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+.wrapped-list.wrapped-grid .wrapped-list-note {
+  width: 2.25rem;
+}
 
 .wrapped-traits {
   margin-bottom: 2.5rem;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCards, deriveTraits, formatHour, formatSpan, MIN_SCROBBLES } from '../src/lib/wrapped'
+import { buildCards, deriveTraits, formatGap, formatHour, formatSpan, MIN_SCROBBLES } from '../src/lib/wrapped'
 import type { PeriodStats } from '../src/lib/listening'
 
 // The narrative editorializes, so the risk is stating something the data doesn't support. These pin the restraint.
@@ -100,6 +100,12 @@ describe('cards', () => {
     expect(cards[0].value).toBe('10,000 tracks')
     expect(cards.some((c) => c.value === 'Alpha')).toBe(true)
     expect(cards.some((c) => c.value === 'Song')).toBe(true)
+  })
+
+  it('leads the time card with minutes', () => {
+    const card = buildCards(stats()).find((c) => c.kicker === 'That is')
+    expect(card?.value).toBe('45,360 minutes')
+    expect(card?.detail).toBe('756 hours, or 31.5 days of music end to end.')
   })
 
   it('omits listening time when durations are unknown', () => {
@@ -221,5 +227,111 @@ describe('traits', () => {
     for (const trait of deriveTraits(stats({ lateNightShare: 25, streaks: { longest: 30, longestSilence: 1 } }))) {
       expect(trait.detail, trait.label).toMatch(/\d/)
     }
+  })
+})
+
+describe('year-in-review cards', () => {
+  const card = (cards: ReturnType<typeof buildCards>, kicker: string) => cards.find((c) => c.kicker === kicker)
+
+  it('compares per day, so a partial year is not penalised for missing weeks', () => {
+    // Same plays a day as the previous year, fewer days so far.
+    const now = stats({ scrobbles: 9_000, activeDays: 290, silentDays: 10 })
+    const previous = stats({ key: '2025', scrobbles: 10_950, activeDays: 360, silentDays: 5 })
+    const c = card(buildCards(now, { previous }), 'Versus 2025')
+    expect(c?.value).toBe('Plays a day level')
+    expect(c?.detail).toContain('Alpha on top both years')
+  })
+
+  it('skips year-over-year without a previous year', () => {
+    expect(card(buildCards(stats()), 'Versus 2025')).toBeUndefined()
+  })
+
+  it('lists runners-up under the top artist', () => {
+    const s = stats({
+      top: {
+        ...stats().top,
+        artists: ['A', 'B', 'C', 'D', 'E', 'F'].map((name, i) => ({ name, count: 100 - i, share: 1, image: null, prevRank: null })),
+      },
+    })
+    expect(card(buildCards(s), 'Most played artist')?.list?.map((l) => l.label)).toEqual(['B', 'C', 'D', 'E'])
+  })
+
+  it('names an artist ranked well above their play count by hours', () => {
+    const s = stats({
+      top: { ...stats().top, artists: ['A', 'B', 'C', 'D'].map((name) => ({ name, count: 1, share: 1, image: null, prevRank: null })) },
+      listening: {
+        ...stats().listening,
+        topByTime: [{ name: 'A', seconds: 9000 }, { name: 'D', seconds: 8000 }],
+      },
+    })
+    const c = card(buildCards(s), 'Most hours, not most plays')
+    expect(c?.value).toBe('D')
+    expect(c?.detail).toContain('only #4 by plays')
+  })
+
+  it('stays quiet when hours and plays agree', () => {
+    const s = stats({ listening: { ...stats().listening, topByTime: [{ name: 'Alpha', seconds: 9000 }] } })
+    expect(card(buildCards(s), 'Most hours, not most plays')).toBeUndefined()
+  })
+
+  it('builds month by month only from enough months', () => {
+    const month = (key: string, name: string) =>
+      stats({ kind: 'm', key, scrobbles: 500, top: { ...stats().top, artists: [{ name, count: 50, share: 10, image: null, prevRank: null }] } })
+    const two = [month('2026-01', 'A'), month('2026-02', 'B')]
+    expect(card(buildCards(stats(), { months: two }), 'Month by month')).toBeUndefined()
+    const c = card(buildCards(stats(), { months: [month('2026-03', 'A'), ...two] }), 'Month by month')
+    expect(c?.list?.map((l) => l.note)).toEqual(['Jan', 'Feb', 'Mar'])
+    expect(c?.value).toBe('2 obsessions')
+  })
+
+  it('welcomes back the longest-gone artist', () => {
+    const s = stats({ discovery: { ...stats().discovery, returning: [{ name: 'Gone', gapDays: 2041 }] } })
+    expect(card(buildCards(s), 'Welcome back')).toMatchObject({ value: 'Gone', detail: 'back after 5 years away.' })
+  })
+
+  it('reads the era as when artists started, and only on coverage', () => {
+    const decades = [
+      { decade: 2000, count: 10, share: 20 },
+      { decade: 2010, count: 40, share: 43.4 },
+    ]
+    const s = stats({ origins: { ...stats().origins, decades } })
+    expect(card(buildCards(s), 'My era')?.value).toBe('The 2010s')
+    const thin = stats({ origins: { ...stats().origins, decades, coverage: 30 } })
+    expect(card(buildCards(thin), 'My era')).toBeUndefined()
+  })
+
+  it('picks the roundest milestone', () => {
+    const s = stats({
+      milestones: [
+        { n: 95_000, uts: 1_777_050_089, track: 'X', artist: 'Y' },
+        { n: 100_000, uts: 1_784_051_803, track: 'JCult', artist: 'A Beacon School' },
+        { n: 105_000, uts: 1_791_317_778, track: 'Z', artist: 'Y' },
+      ],
+    })
+    expect(card(buildCards(s), 'Milestone')?.value).toBe('Scrobble #100,000')
+  })
+
+  it('counts top-ten artists seen live that year, case-insensitively', () => {
+    const concerts = [
+      { date: '2026-10-16', artists: ['alpha', 'Opener'] },
+      { date: '2025-05-01', artists: ['Alpha'] },
+    ]
+    expect(card(buildCards(stats(), { concerts }), 'Seen live')).toMatchObject({
+      value: '1 of my top 10',
+      detail: 'across 1 show: Alpha.',
+    })
+  })
+
+  it('bookends the year, calling the last play "latest" while it runs', () => {
+    const play = { uts: 1_767_291_071, track: 'Tunnel', artist: 'Crumb', album: 'Ice Melt', image: null, mbid: null }
+    const cards = buildCards(stats({ complete: false, first: play, last: play }))
+    expect(card(cards, 'First play of the year')?.detail).toBe('Crumb · January 1.')
+    expect(cards.at(-1)?.kicker).toBe('Latest play')
+  })
+
+  it('says gaps in plain words', () => {
+    expect(formatGap(2041)).toBe('5 years')
+    expect(formatGap(400)).toBe('over a year')
+    expect(formatGap(200)).toBe('7 months')
   })
 })

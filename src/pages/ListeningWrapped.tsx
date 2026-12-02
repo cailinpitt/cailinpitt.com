@@ -5,9 +5,17 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Seo } from '../components/Seo'
-import { buildCards, deriveTraits, MIN_SCROBBLES, type Card, type Trait } from '../lib/wrapped'
+import {
+  buildCards,
+  deriveTraits,
+  MIN_SCROBBLES,
+  type Card,
+  type Trait,
+  type WrappedContext,
+} from '../lib/wrapped'
 import { currentKey, withinArchive } from '../lib/periodKeys'
 import { listeningYears } from '../lib/listeningYears'
+import concerts from '../lib/concerts.json'
 import { fetchPeriod, PeriodNotReady, type PeriodStats } from '../lib/listening'
 
 type State =
@@ -108,8 +116,46 @@ function WrappedYearNav({ year }: { year: string }) {
   )
 }
 
+// The previous year and this year's months feed the year-over-year and month-by-month
+// cards. Best-effort: completed periods are baked static files, so this is mostly free,
+// and any failure just leaves those two cards out — the rest of the deck never waits.
+function useExtras(year: string): Pick<WrappedContext, 'previous' | 'months'> {
+  const [extras, setExtras] = useState<Pick<WrappedContext, 'previous' | 'months'>>({})
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    setExtras({})
+    const quiet = <T,>(p: Promise<T>) => p.catch(() => null)
+
+    const prevKey = String(Number(year) - 1)
+    const previous = withinArchive('y', prevKey)
+      ? quiet(fetchPeriod('y', prevKey, controller.signal))
+      : Promise.resolve(null)
+
+    const nowMonth = currentKey('m')
+    const monthKeys = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter(
+      (k) => k <= nowMonth && withinArchive('m', k),
+    )
+    const months = Promise.all(monthKeys.map((k) => quiet(fetchPeriod('m', k, controller.signal))))
+
+    void Promise.all([previous, months]).then(([prev, ms]) => {
+      if (!active) return
+      setExtras({ previous: prev, months: ms.filter((m): m is PeriodStats => m !== null) })
+    })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [year])
+
+  return extras
+}
+
 function WrappedBody({ stats, year }: { stats: PeriodStats; year: string }) {
-  const cards = buildCards(stats)
+  const extras = useExtras(year)
+  const cards = buildCards(stats, { ...extras, concerts })
   const traits = deriveTraits(stats)
 
   // Below the floor the numbers are noise — a Wrapped built on 12 scrobbles
@@ -142,10 +188,26 @@ function WrappedBody({ stats, year }: { stats: PeriodStats; year: string }) {
 
 function WrappedCard({ card, index }: { card: Card; index: number }) {
   return (
-    <li className="wrapped-card" style={{ '--i': index } as React.CSSProperties}>
+    <li
+      className={card.wide ? 'wrapped-card wide' : 'wrapped-card'}
+      style={{ '--i': index } as React.CSSProperties}
+    >
       <p className="wrapped-kicker">{card.kicker}</p>
       <p className="wrapped-value">{card.value}</p>
       {card.detail && <p className="wrapped-detail">{card.detail}</p>}
+      {card.list && card.list.length > 0 && (
+        <ol className={card.wide ? 'wrapped-list wrapped-grid' : 'wrapped-list'} start={card.wide ? undefined : 2}>
+          {card.list.map((item, i) => (
+            <li key={`${item.label}-${i}`}>
+              <span className="wrapped-list-label">
+                {item.label}
+                {item.sub && <span className="wrapped-list-sub"> · {item.sub}</span>}
+              </span>
+              {item.note && <span className="wrapped-list-note">{item.note}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
     </li>
   )
 }
