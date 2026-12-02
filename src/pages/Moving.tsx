@@ -126,14 +126,19 @@ function sports(bundle: MovingBundle): Sport[] {
       total: fmt(bundle.scooter.odometerMi),
       unit: 'mi',
       detail: scooterDetail(bundle.scooter),
-      year:
-        bundle.scooter.milesThisYear != null
-          ? `${fmt(bundle.scooter.milesThisYear)}\u00a0mi · ${plural(bundle.scooter.ridesThisYear ?? 0, 'ride')}`
-          : undefined,
+      year: scooterYearLine(bundle.scooter),
       note: `Saved $${fmt(bundle.scooter.gasSaved ?? saved.dollars)} in gas, ${fmt(saved.co2Lb)} lb CO₂`,
     })
   }
   return list
+}
+
+// Pre-logger miles have no ride count, so a ride count beside them would undercount: "360 mi · 17 rides"
+// reads as 17 rides covering 360 miles. Miles alone when the year includes them.
+function scooterYearLine(scooter: NonNullable<MovingBundle['scooter']>): string | undefined {
+  if (scooter.milesThisYear == null) return undefined
+  const miles = `${fmt(scooter.milesThisYear)}\u00a0mi`
+  return scooter.undatedThisYear ? miles : `${miles} · ${plural(scooter.ridesThisYear ?? 0, 'ride')}`
 }
 
 function scooterDetail(scooter: NonNullable<MovingBundle['scooter']>): string {

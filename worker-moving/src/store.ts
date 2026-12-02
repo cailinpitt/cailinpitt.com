@@ -2,6 +2,7 @@
 // straight from D1 behind the edge cache, no precomputed blobs.
 
 import { CAR_MPG, gasSaved, priceOn, type MonthPrice } from './gas'
+import { scooterYear } from './manual'
 
 /** Kinds a caller may filter on; mirrors ActivityKind in strava.ts. */
 const KINDS = new Set(['ride', 'ebike', 'lift', 'walk', 'run', 'yoga', 'climb', 'dance', 'scooter', 'other'])
@@ -67,10 +68,12 @@ export interface ScooterTotals {
   gasSaved: number | null
   /** The latest monthly Atlanta price, dollars per gallon. */
   gasPrice: number | null
-  /** Logged ride miles this calendar year — odometer miles from before the logger have no date. */
+  /** Miles this calendar year: logged rides, plus the odometer's pre-logger miles in the logger's first year. */
   milesThisYear: number
-  /** Logged rides this calendar year. */
+  /** Logged rides this calendar year — undated miles carry no ride count. */
   ridesThisYear: number
+  /** The part of milesThisYear that came from before the logger, so has no rides. */
+  undatedThisYear: number
   /** Gas saved on this year's logged rides; null without prices. */
   gasSavedThisYear: number | null
 }
@@ -319,13 +322,13 @@ export async function buildBundle(db: D1Database, year: number): Promise<MovingB
         scooter.odometer_mi,
       )
     : null
-  const yearPrefix = `${year}-`
-  const ridesThisYear = (rides.results ?? [])
-    .filter((r) => r.start_date.startsWith(yearPrefix))
-    .map((r) => ({ startDate: r.start_date, distanceMi: r.distance_mi }))
-  const milesThisYear = Math.round(ridesThisYear.reduce((sum, r) => sum + r.distanceMi, 0) * 10) / 10
-  // Odometer = the logged miles, so no undated miles get priced into the year.
-  const savedThisYear = scooter ? gasSaved(ridesThisYear, monthly, milesThisYear) : null
+  const year_ = scooterYear(
+    (rides.results ?? []).map((r) => ({ startDate: r.start_date, distanceMi: r.distance_mi })),
+    scooter?.odometer_mi ?? 0,
+    year,
+  )
+  // Undated miles ride along in the odometer argument, priced like gasSaved prices them.
+  const savedThisYear = scooter ? gasSaved(year_.rides, monthly, year_.miles) : null
   const whPerMi = efficiency?.wh && efficiency.mi ? Math.round((efficiency.wh / efficiency.mi) * 10) / 10 : null
 
   const thisYear = yearFrom(counts?.by_year, year)
@@ -344,8 +347,9 @@ export async function buildBundle(db: D1Database, year: number): Promise<MovingB
           whPerMi,
           gasSaved: saved,
           gasPrice: monthly.length ? monthly[monthly.length - 1].price : null,
-          milesThisYear,
-          ridesThisYear: ridesThisYear.length,
+          milesThisYear: year_.miles,
+          ridesThisYear: year_.rides.length,
+          undatedThisYear: year_.undated,
           gasSavedThisYear: savedThisYear,
         }
       : null,

@@ -2,17 +2,11 @@
 // period view does — no new endpoint — and everything is derived in
 // src/lib/wrapped.ts, so this page itself is only layout.
 
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Seo } from '../components/Seo'
-import {
-  buildCards,
-  deriveTraits,
-  MIN_SCROBBLES,
-  type Card,
-  type Trait,
-  type WrappedContext,
-} from '../lib/wrapped'
+import { buildCards, deriveTraits, MIN_SCROBBLES, type WrappedContext } from '../lib/wrapped'
+import { TraitStickers, WrappedGrid, WrappedStory } from '../components/WrappedDeck'
 import { currentKey, withinArchive } from '../lib/periodKeys'
 import { listeningYears } from '../lib/listeningYears'
 import concerts from '../lib/concerts.json'
@@ -157,6 +151,21 @@ function WrappedBody({ stats, year }: { stats: PeriodStats; year: string }) {
   const extras = useExtras(year)
   const cards = buildCards(stats, { ...extras, concerts })
   const traits = deriveTraits(stats)
+  const [params, setParams] = useSearchParams()
+
+  // ?story=N opens the story at card N — shareable, and survives a reload mid-story.
+  const storyParam = params.get('story')
+  const open = storyParam !== null
+  const start = Math.max(-1, Number(storyParam) || 0)
+
+  const openAt = (i: number) => setParams({ story: String(i) }, { replace: false })
+  const close = useCallback(() => setParams({}, { replace: true }), [setParams])
+  const onSlide = useCallback(
+    (i: number | null) => {
+      if (i !== null) setParams({ story: String(i) }, { replace: true })
+    },
+    [setParams],
+  )
 
   // Below the floor the numbers are noise — a Wrapped built on 12 scrobbles
   // would be confidently meaningless.
@@ -171,61 +180,38 @@ function WrappedBody({ stats, year }: { stats: PeriodStats; year: string }) {
 
   return (
     <>
-      <ol className="wrapped-cards">
-        {cards.map((card, i) => (
-          <WrappedCard key={card.kicker} card={card} index={i} />
-        ))}
-      </ol>
+      <button type="button" className="wf-play" onClick={() => setParams({ story: '-1' })}>
+        <span className="wf-play-icon" aria-hidden="true">▶</span>
+        Play my {year}
+      </button>
 
-      {traits.length > 0 && <Traits traits={traits} />}
+      <WrappedGrid cards={cards} onOpen={openAt} />
+
+      {traits.length > 0 && (
+        <section className="wrapped-traits" aria-labelledby="traits-heading">
+          <h2 id="traits-heading" className="eyebrow">
+            What that makes me
+          </h2>
+          <TraitStickers traits={traits} />
+        </section>
+      )}
 
       <p className="wrapped-more">
         <Link to={`/listening/${year}`}>All the numbers for {year} →</Link>
       </p>
-    </>
-  )
-}
 
-function WrappedCard({ card, index }: { card: Card; index: number }) {
-  return (
-    <li
-      className={card.wide ? 'wrapped-card wide' : 'wrapped-card'}
-      style={{ '--i': index } as React.CSSProperties}
-    >
-      <p className="wrapped-kicker">{card.kicker}</p>
-      <p className="wrapped-value">{card.value}</p>
-      {card.detail && <p className="wrapped-detail">{card.detail}</p>}
-      {card.list && card.list.length > 0 && (
-        <ol className={card.wide ? 'wrapped-list wrapped-grid' : 'wrapped-list'} start={card.wide ? undefined : 2}>
-          {card.list.map((item, i) => (
-            <li key={`${item.label}-${i}`}>
-              <span className="wrapped-list-label">
-                {item.label}
-                {item.sub && <span className="wrapped-list-sub"> · {item.sub}</span>}
-              </span>
-              {item.note && <span className="wrapped-list-note">{item.note}</span>}
-            </li>
-          ))}
-        </ol>
+      {open && cards.length > 0 && (
+        <WrappedStory
+          // Remount when the year changes so the story starts fresh.
+          key={year}
+          cards={cards}
+          traits={traits}
+          year={year}
+          start={start}
+          onClose={close}
+          onSlide={onSlide}
+        />
       )}
-    </li>
-  )
-}
-
-function Traits({ traits }: { traits: Trait[] }) {
-  return (
-    <section className="wrapped-traits" aria-labelledby="traits-heading">
-      <h2 id="traits-heading" className="eyebrow">
-        What that makes me
-      </h2>
-      <ul className="trait-list">
-        {traits.map((t) => (
-          <li key={t.label}>
-            <span className="trait-label">{t.label}</span>
-            <span className="trait-detail">{t.detail}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    </>
   )
 }

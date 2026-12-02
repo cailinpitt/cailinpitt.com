@@ -75,10 +75,12 @@ export interface ScooterTotals {
   gasSaved?: number | null
   /** The latest monthly Atlanta gas price, dollars per gallon. */
   gasPrice?: number | null
-  /** Logged ride miles this calendar year; absent on an older Worker. */
+  /** Miles this calendar year, including pre-logger odometer miles in the logger's first year. */
   milesThisYear?: number
   /** Logged rides this calendar year; absent on an older Worker. */
   ridesThisYear?: number
+  /** Part of milesThisYear from before the logger — miles with no ride count. */
+  undatedThisYear?: number
   /** Gas saved on this year's logged rides. */
   gasSavedThisYear?: number | null
 }

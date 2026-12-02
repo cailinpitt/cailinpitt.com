@@ -92,3 +92,22 @@ export function parseScooterStatus(body: unknown): ScooterStatus | string {
   }
   return { odometerMi: Math.round(b.odometerMi * 10) / 10, ridingTime, readAt: b.readAt, fullWh }
 }
+
+/**
+ * The year's scooter miles. Odometer miles the logger never saw have no date, but they
+ * can only come before the first logged ride, so they count toward that ride's year —
+ * the scooter predates the logger by months, not years. Other years get logged rides only.
+ */
+export function scooterYear(
+  rides: { startDate: string; distanceMi: number }[],
+  odometerMi: number,
+  year: number,
+): { rides: { startDate: string; distanceMi: number }[]; miles: number; undated: number } {
+  const inYear = rides.filter((r) => r.startDate.startsWith(`${year}-`))
+  const logged = rides.reduce((sum, r) => sum + r.distanceMi, 0)
+  const first = rides.reduce<string | null>((min, r) => (min === null || r.startDate < min ? r.startDate : min), null)
+  const firstYear = first ? Number(first.slice(0, 4)) : year
+  const undated = firstYear === year ? Math.round(Math.max(odometerMi - logged, 0) * 10) / 10 : 0
+  const miles = Math.round((inYear.reduce((sum, r) => sum + r.distanceMi, 0) + undated) * 10) / 10
+  return { rides: inYear, miles, undated }
+}

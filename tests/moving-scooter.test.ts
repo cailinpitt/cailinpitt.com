@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseScooterRide, parseScooterStatus } from '../worker-moving/src/manual'
+import { parseScooterRide, parseScooterStatus, scooterYear } from '../worker-moving/src/manual'
 import { gasSaved, parseBlsPrices, priceOn } from '../worker-moving/src/gas'
 import { avgSpeed, batteryDrop, drivingSaved, efficiency, fullChargeRange, rideGasSaved, kindIcon, measure, summary, type Activity } from '../src/lib/moving'
 
@@ -187,5 +187,27 @@ describe('rideGasSaved', () => {
     expect(rideGasSaved(ride)).toBe('$0.47 gas saved')
     expect(rideGasSaved({ ...ride, gasSaved: null })).toBeNull()
     expect(rideGasSaved({ ...ride, kind: 'ride' })).toBeNull()
+  })
+})
+
+describe('scooterYear', () => {
+  const rides = [
+    { startDate: '2026-11-13', distanceMi: 5 },
+    { startDate: '2026-11-20', distanceMi: 3 },
+  ]
+
+  it("counts pre-logger odometer miles in the logger's first year", () => {
+    expect(scooterYear(rides, 360, 2026)).toMatchObject({ miles: 360, undated: 352 })
+    expect(scooterYear(rides, 360, 2026).rides).toHaveLength(2)
+  })
+
+  it('leaves undated miles out of later years', () => {
+    const later = [...rides, { startDate: '2027-01-02', distanceMi: 4 }]
+    expect(scooterYear(later, 364, 2027)).toMatchObject({ miles: 4, undated: 0 })
+    expect(scooterYear(later, 364, 2026)).toMatchObject({ miles: 360, undated: 352 })
+  })
+
+  it('never goes negative when the odometer lags the log', () => {
+    expect(scooterYear(rides, 6, 2026)).toMatchObject({ miles: 8, undated: 0 })
   })
 })
