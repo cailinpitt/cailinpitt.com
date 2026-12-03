@@ -550,8 +550,20 @@ export async function pickWork(
     if (blob && !blob.complete) return { periods: [ended], backfill: false }
   }
 
+  // Finished periods a late scrobble landed in (markStale). Coarsest first, like the backfill;
+  // runPeriodWork drops the entry once rebuilt, so each costs one tick.
+  const stale = (await env.KV.get<string[]>(STALE_KEY, 'json')) ?? []
+  for (const kind of ['y', 'm', 'w'] as const) {
+    const entry = stale.find((e) => e.startsWith(`${kind}:`))
+    if (!entry) continue
+    const period = parsePeriod(kind, entry.slice(2), offset)
+    if (period) return { periods: [period], backfill: false, stale: entry }
+  }
+  // An unparseable entry would block nothing above but would never clear; drop it.
+  if (stale.length) await env.KV.put(STALE_KEY, '[]')
+
   if (!firstDay) return null
-  const start =Math.floor(new Date(`${firstDay}T00:00:00Z`).getTime() / 1000) - offset
+  const start = Math.floor(new Date(`${firstDay}T00:00:00Z`).getTime() / 1000) - offset
 
   // Years before months before weeks: the coarse pages are the ones people land
   // on first, so they should stop being empty soonest.
