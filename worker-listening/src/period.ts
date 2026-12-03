@@ -457,6 +457,9 @@ const LIVE_INTERVAL: Record<PeriodKind, number> = {
   all: 24 * 60 * 60,
 }
 
+/** How long after a period ends pickWork() still checks that it was rebuilt whole. */
+const FINALIZE_WINDOW = 24 * 60 * 60
+
 export interface WorkUnit {
   /** One or more periods to build this tick. Live refreshes are always single. */
   periods: Period[]
@@ -506,8 +509,20 @@ export async function pickWork(
     }
   }
 
+  // A live period's last refresh lands up to LIVE_INTERVAL before it ends, and the backfill
+  // walk below skips any key that already exists — so without this, every period froze a few
+  // hours short of its end, still marked incomplete (and so never baked into the site build).
+  // Rebuild the one that just ended, once, now that it's whole. Only for a day after the
+  // boundary, so ticks in between don't spend a blob read on it.
+  for (const kind of ['w', 'm', 'y'] as Exclude<PeriodKind, 'all'>[]) {
+    const ended = previousPeriod(periodContaining(kind, now, offset), offset)
+    if (!ended || now - ended.end >= FINALIZE_WINDOW) continue
+    const blob = await env.KV.get<PeriodStats>(blobKey(kind, ended.key), 'json')
+    if (blob && !blob.complete) return { periods: [ended], backfill: false }
+  }
+
   if (!firstDay) return null
-  const start = Math.floor(new Date(`${firstDay}T00:00:00Z`).getTime() / 1000) - offset
+  const start =Math.floor(new Date(`${firstDay}T00:00:00Z`).getTime() / 1000) - offset
 
   // Years before months before weeks: the coarse pages are the ones people land
   // on first, so they should stop being empty soonest.

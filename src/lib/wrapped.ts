@@ -405,21 +405,27 @@ function hoursVersusPlays(stats: PeriodStats): Card | null {
 
 function monthByMonth(stats: PeriodStats, months: PeriodStats[] | undefined): Card | null {
   const year = stats.key
-  const list = (months ?? [])
-    // A month only days old can't have an obsession yet.
-    .filter((m) => m.complete || days(m) >= 7)
-    .filter((m) => m.key.startsWith(`${year}-`) && m.scrobbles >= MIN_MONTH_SCROBBLES && m.top?.artists?.[0])
-    .sort((a, b) => a.key.localeCompare(b.key))
-    .map((m) => ({
-      label: m.top.artists[0].name,
-      note: MONTHS[Number(m.key.slice(5, 7)) - 1] ?? m.key,
-    }))
+  const byKey = new Map(
+    (months ?? [])
+      .filter((m) => m.key.startsWith(`${year}-`) && m.scrobbles >= MIN_MONTH_SCROBBLES && m.top?.artists?.[0])
+      .map((m) => [m.key, m]),
+  )
   // Fewer than three months isn't a year's arc.
-  if (list.length < 3) return null
-  const distinct = new Set(list.map((m) => m.label)).size
+  if (byKey.size < 3) return null
+  const latest = [...byKey.keys()].sort().at(-1)
+
+  // Every month gets a slot, so the year reads Jan to Dec; one with no data yet (or too few
+  // plays to call) holds a dash rather than vanishing and shifting the rest.
+  const list = MONTHS.map((name, i) => {
+    const m = byKey.get(`${year}-${String(i + 1).padStart(2, '0')}`)
+    if (!m) return { label: '—', note: name }
+    const sub = !m.complete && m.key === latest ? 'so far' : undefined
+    return { label: m.top.artists[0].name, note: name, ...(sub && { sub }) }
+  })
+  const distinct = new Set([...byKey.values()].map((m) => m.top.artists[0].name)).size
   return {
     kicker: 'Month by month',
-    value: distinct === 1 ? list[0].label : `${distinct} obsessions`,
+    value: distinct === 1 ? byKey.values().next().value!.top.artists[0].name : `${distinct} obsessions`,
     detail: distinct === 1 ? 'topped every single month.' : 'my most played artist, each month.',
     list,
     wide: true,

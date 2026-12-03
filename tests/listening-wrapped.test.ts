@@ -280,8 +280,19 @@ describe('year-in-review cards', () => {
     const two = [month('2026-01', 'A'), month('2026-02', 'B')]
     expect(card(buildCards(stats(), { months: two }), 'Month by month')).toBeUndefined()
     const c = card(buildCards(stats(), { months: [month('2026-03', 'A'), ...two] }), 'Month by month')
-    expect(c?.list?.map((l) => l.note)).toEqual(['Jan', 'Feb', 'Mar'])
+    expect(c?.list?.map((l) => l.note)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
+    expect(c?.list?.slice(0, 4).map((l) => l.label)).toEqual(['A', 'B', 'A', '—'])
     expect(c?.value).toBe('2 obsessions')
+  })
+
+  it('marks only the month still in progress as so far', () => {
+    const month = (key: string, complete: boolean) =>
+      stats({ kind: 'm', key, complete, scrobbles: 500, top: { ...stats().top, artists: [{ name: key, count: 50, share: 10, image: null, prevRank: null }] } })
+    const c = card(
+      buildCards(stats(), { months: [month('2026-10', true), month('2026-11', true), month('2026-12', false)] }),
+      'Month by month',
+    )
+    expect(c?.list?.slice(9).map((l) => l.sub)).toEqual([undefined, undefined, 'so far'])
   })
 
   it('welcomes back the longest-gone artist', () => {
