@@ -6,6 +6,7 @@
 // older daily logs from D1.
 
 import { fetchRecentTracks, type NowPlaying, type Scrobble } from './lastfm'
+import { freshRows, gapBelow, type IngestCursor } from './catchup'
 import { findMilestone, type PeriodStats } from './aggregate'
 import { parsePeriod } from './periods'
 import { blobKey, computePeriod, getPeriodIndex, pickWork, PREFIX, YEARS_TOUCHED_KEY } from './period'
@@ -102,6 +103,8 @@ interface NowBlob {
   // and writes this blob on every track change. getBundle() merges it over the
   // 15-min-old recentDays so the log reads current to ~1 min instead of 15.
   recent: Scrobble[]
+  /** Set only mid catch-up: stored through here, gap-free, though lastPlayed is newer. See catchup.ts. */
+  ingestedThrough?: number
   /** When this state last *changed*, not when the cron last ran — see ingest(). */
   updatedAt: number
 }
@@ -124,11 +127,8 @@ const readJSON = <T>(env: Env, key: string): Promise<T | null> =>
 
 // `updatedAt` is deliberately excluded — it ticks every run and would make every
 // blob look "new".
-const nowIdentity = (b: NowBlob) => JSON.stringify([b.nowPlaying, b.lastPlayed, b.totalScrobbles])
-
-// Re-offer an hour of overlap on every pull: Last.fm can deliver a scrobble late
-// or out of order, and INSERT OR IGNORE makes re-offering free.
-const INGEST_GRACE = 3600
+const nowIdentity = (b: NowBlob) =>
+  JSON.stringify([b.nowPlaying, b.lastPlayed, b.totalScrobbles, b.ingestedThrough ?? null])
 
 /** D1 caps 100 bound params per query; 6 columns → 16 rows per chunk. */
 const INSERT_CHUNK = 16
@@ -160,21 +160,42 @@ function insertStatements(env: Env, rows: Scrobble[]): D1PreparedStatement[] {
 }
 
 async function ingest(env: Env): Promise<void> {
-  const recent = await fetchRecentTracks({
-    apiKey: env.LASTFM_API_KEY,
-    user: env.LASTFM_USER,
-    limit: 50,
-  })
+  const base = { apiKey: env.LASTFM_API_KEY, user: env.LASTFM_USER, limit: 50 }
+  const recent = await fetchRecentTracks(base)
 
   // now:v1 tells us how far we already got, so we can skip re-offering rows we have.
   const prev = await readJSON<NowBlob>(env, KEY.now)
+  const cursor: IngestCursor = {
+    lastPlayed: prev?.lastPlayed?.uts ?? null,
+    ingestedThrough: prev?.ingestedThrough,
+  }
+  const newest = recent.scrobbles[0]?.uts ?? cursor.lastPlayed ?? 0
 
   // Free plan allows 50 D1 queries/invocation and batch() counts each statement
   // separately; one statement per scrobble hit ~49/tick with computeStats() and
   // computeHeatmap() still to run. Filtering to what's new and packing the rest
   // into multi-row INSERTs takes a normal tick to zero or one statement.
-  const since = prev?.lastPlayed ? prev.lastPlayed.uts - INGEST_GRACE : 0
-  const fresh = recent.scrobbles.filter((s) => s.uts > since)
+  let fresh = freshRows(recent.scrobbles, cursor)
+  let ingestedThrough = newest
+
+  // A page with nothing old on it may be sitting on a delayed batch (see catchup.ts). Take
+  // the gap's oldest page this tick and hold the cursor there; the newest page is still
+  // what the now-playing bar shows, and its rows land once the walk reaches them.
+  const gap = gapBelow(recent.scrobbles, cursor)
+  if (gap) {
+    const probe = await fetchRecentTracks({ ...base, ...gap })
+    if (probe.totalPages > 1) {
+      const oldest = await fetchRecentTracks({ ...base, ...gap, page: probe.totalPages })
+      fresh = oldest.scrobbles
+      ingestedThrough = fresh.length ? Math.max(...fresh.map((s) => s.uts)) : newest
+      console.log(
+        JSON.stringify({ level: 'info', stage: 'ingest', catchUp: probe.total, through: ingestedThrough }),
+      )
+    } else {
+      fresh = [...fresh, ...probe.scrobbles]
+    }
+  }
+
   if (fresh.length) {
     const written = await env.DB.batch<Scrobble>(insertStatements(env, fresh))
     // Layer 1 moves only for rows that were genuinely new (see summaryStatements).
@@ -195,6 +216,7 @@ async function ingest(env: Env): Promise<void> {
     lastPlayed: recent.scrobbles[0] ?? null,
     totalScrobbles: recent.total,
     recent: recent.scrobbles.slice(0, RECENT_CARRY),
+    ...(ingestedThrough < newest && { ingestedThrough }),
     updatedAt: Math.floor(Date.now() / 1000),
   }
 
