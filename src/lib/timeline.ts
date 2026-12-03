@@ -13,6 +13,7 @@ import type { Activity } from './moving'
 import type { Note } from './notes'
 import type { CompactDay } from './listening'
 import type { Concert } from './concerts'
+import { wrappedDate } from './listeningYears'
 
 /** The post fields the timeline reads. PostSummary satisfies it, and so does the compiled-in virtual:site-index the homepage preview feeds. */
 export type TimelinePost = Pick<PostSummary, 'path' | 'title' | 'date'>
@@ -37,6 +38,8 @@ export interface TimelineDay {
   photos: TimelinePhoto[]
   notes: Note[]
   concerts: Concert[]
+  /** Years whose Wrapped went up this day (Dec 1) — at most one, but a list like the rest. */
+  wrapped: number[]
 }
 
 // Photos with a real capture time only — pre-2026 Squarespace photos carry an approximate,
@@ -58,6 +61,8 @@ export interface TimelineSources {
   photos: readonly TimelinePhoto[]
   notes: Note[]
   concerts: Concert[]
+  /** Wrapped years to mark on their release day; see wrappedReleaseYears(). */
+  wrapped?: readonly number[]
   /** Oldest day to include; older streams are only partly loaded so a row would understate what happened. Null once listening is exhausted. */
   floor: string | null
 }
@@ -78,6 +83,7 @@ export function buildTimeline({
   photos,
   notes,
   concerts,
+  wrapped = [],
   floor,
 }: TimelineSources): TimelineDay[] {
   const byDate = new Map<string, TimelineDay>()
@@ -101,6 +107,7 @@ export function buildTimeline({
         photos: [],
         notes: [],
         concerts: [],
+        wrapped: [],
       }
       byDate.set(date, entry)
     }
@@ -138,6 +145,7 @@ export function buildTimeline({
   for (const note of notes) dayFor(dayKey(note.createdAt))?.notes.push(note)
 
   for (const concert of concerts) dayFor(concert.date)?.concerts.push(concert)
+  for (const year of wrapped) dayFor(wrappedDate(year))?.wrapped.push(year)
 
   return [...byDate.values()]
     .filter(
@@ -153,7 +161,8 @@ export function buildTimeline({
         day.editedPosts.length > 0 ||
         day.photos.length > 0 ||
         day.notes.length > 0 ||
-        day.concerts.length > 0,
+        day.concerts.length > 0 ||
+        day.wrapped.length > 0,
     )
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
 }

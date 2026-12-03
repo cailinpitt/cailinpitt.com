@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTimeline, onThisDay, type TimelineDay } from '../src/lib/timeline'
 import type { Link } from '../src/lib/reading'
+import { wrappedReleaseYears } from '../src/lib/listeningYears'
 
 const EMPTY_SOURCES = {
   days: [],
@@ -33,6 +34,7 @@ const day = (date: string): TimelineDay => ({
   photos: [],
   notes: [],
   concerts: [],
+  wrapped: [],
 })
 
 describe('onThisDay', () => {
@@ -94,5 +96,25 @@ describe('buildTimeline edits', () => {
 
   it('drops edits older than the floor', () => {
     expect(buildTimeline({ ...EMPTY_SOURCES, edits: [edit], floor: '2026-09-23' })).toEqual([])
+  })
+})
+
+describe('wrapped entries', () => {
+  it('lands each released year on its December 1st', () => {
+    const days = buildTimeline({ ...EMPTY_SOURCES, wrapped: wrappedReleaseYears('2026-12-03') })
+    expect(days.map((d) => [d.date, d.wrapped])).toEqual([
+      ['2026-12-01', [2026]],
+      ['2025-12-01', [2025]],
+      ['2024-12-01', [2024]],
+      ['2023-12-01', [2023]],
+      ['2022-12-01', [2022]],
+      ['2021-12-01', [2021]],
+    ])
+  })
+
+  it('holds the current year back until December 1st', () => {
+    expect(wrappedReleaseYears('2026-11-30')[0]).toBe(2025)
+    expect(wrappedReleaseYears('2026-12-01')[0]).toBe(2026)
+    expect(wrappedReleaseYears('2027-06-01')[0]).toBe(2026)
   })
 })

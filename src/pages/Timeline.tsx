@@ -3,7 +3,7 @@ import { Link, useLoaderData, useNavigate, useParams } from 'react-router-dom'
 import { Seo } from '../components/Seo'
 import { addDays, dayKey, formatDayLabel, formatNumber, formatTime, keyForOffset } from '../lib/datetime'
 import { imageUrl } from '../lib/images'
-import { FIRST_LISTENING_YEAR } from '../lib/listeningYears'
+import { FIRST_LISTENING_YEAR, wrappedDate, wrappedReleaseYears } from '../lib/listeningYears'
 import {
   fetchOlderCompactDays,
   fetchTimelineDay,
@@ -417,6 +417,7 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
         photos,
         notes,
         concerts,
+        wrapped: wrappedReleaseYears(keyForOffset(0)),
         floor,
       }),
     [activities, articles, books, concerts, days, films, floor, links, notes, photos, posts],
@@ -521,6 +522,7 @@ function useTimelineDay(date: string): DayFetchState {
         photos: datedPhotos(photos).filter((p) => p.date.slice(0, 10) === date),
         notes: notes.status === 'fulfilled' ? notes.value : [],
         concerts: concerts.filter((c) => c.date === date),
+        wrapped: wrappedReleaseYears(keyForOffset(0)).filter((y) => wrappedDate(y) === date),
         floor: null,
       })
       setState({
@@ -886,6 +888,18 @@ function TimelineRow({ day, context }: { day: TimelineDay; context?: ContextSour
 
         {day.concerts.map((concert) => (
           <ConcertEvent key={concert.id} concert={concert} />
+        ))}
+
+        {day.wrapped.map((year) => (
+          <li className="timeline-event" data-stream="listening" key={`wrapped:${year}`}>
+            <span className="timeline-icon" aria-hidden="true">
+              🎁
+            </span>
+            <span>
+              <span className="timeline-label">Wrapped</span>{' '}
+              <Link to={`/listening/wrapped/${year}`}>my {year} in music</Link>
+            </span>
+          </li>
         ))}
 
         {day.activities.map((activity) => (

@@ -12,6 +12,7 @@ import {
 } from './moving'
 import { fetchNotes, fetchNotesOnDate } from './notes'
 import type { Concert } from './concerts'
+import { wrappedDate, wrappedReleaseYears } from './listeningYears'
 
 // Powers the homepage Timeline preview. One unpaged fetch of every stream (plus
 // listening's on-this-day), merged through the same buildTimeline() /timeline
@@ -66,6 +67,9 @@ export function dayEvents(day: TimelineDay): DayEvent[] {
   }
   if (day.photos.length) {
     events.push({ stream: 'photos', icon: '📸', label: `${plural(day.photos.length, 'photo')} posted` })
+  }
+  for (const year of day.wrapped) {
+    events.push({ stream: 'listening', icon: '🎁', label: `${year} Wrapped is out` })
   }
   for (const film of day.films) events.push({ stream: 'watching', icon: '🎬', label: `Watched ${film.title}` })
   for (const book of day.booksFinished) {
@@ -155,6 +159,7 @@ export function summarizeOnThisDay(day: TimelineDay): string {
   const parts: string[] = []
   for (const post of day.posts) parts.push(`published “${post.title}”`)
   for (const concert of day.concerts) parts.push(`saw ${concert.artists.join(' / ')}`)
+  for (const year of day.wrapped) parts.push(`wrapped up ${year} in music`)
   for (const film of day.films) parts.push(`watched ${film.title}`)
   for (const book of day.booksFinished) parts.push(`finished reading ${book.title}`)
   for (const book of day.booksStarted) parts.push(`started reading ${book.title}`)
@@ -214,6 +219,7 @@ async function resolveOnThisDay(
     photos: photos.filter((p) => p.date.slice(0, 10) === date),
     notes: settled(notes) ?? [],
     concerts: concerts.filter((c) => c.date === date),
+    wrapped: wrappedReleaseYears(keyForOffset(0)).filter((y) => wrappedDate(y) === date),
     floor: null,
   })
 
@@ -263,6 +269,7 @@ export function useHomeTimeline(
         photos,
         notes: n?.notes ?? [],
         concerts,
+        wrapped: wrappedReleaseYears(keyForOffset(0)),
         floor: null,
       }).slice(0, HOME_DAYS)
 
