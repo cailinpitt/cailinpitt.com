@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freshRows, gapBelow, INGEST_GRACE } from '../worker-listening/src/catchup'
+import { freshRows, gapBelow, INGEST_GRACE, missingRows, rowKey } from '../worker-listening/src/catchup'
 import type { Scrobble } from '../worker-listening/src/lastfm'
 
 // Newest-first, like Last.fm's page.
@@ -40,5 +40,27 @@ describe('freshRows', () => {
   it('measures from the catch-up cursor, not the newest play', () => {
     const rows = freshRows(page(50_000, 21_000, 15_000), { lastPlayed: 50_000, ingestedThrough: 20_000 })
     expect(rows.map((r) => r.uts)).toEqual([50_000, 21_000])
+  })
+})
+
+describe('missingRows', () => {
+  it('drops stored rows and in-batch duplicates, oldest first, capped', () => {
+    const rows = page(50, 40, 30, 30, 20, 10)
+    const existing = new Set([rowKey(rows[4])])
+    expect(missingRows(rows, existing, 2)).toEqual({ take: [rows[5], rows[2]], more: true })
+    expect(missingRows(rows, existing).take.map((r) => r.uts)).toEqual([10, 30, 40, 50])
+  })
+
+  it('keeps two different songs stamped the same second', () => {
+    const a = { uts: 5, track: 'a', artist: 'x', album: null, mbid: null, image: null }
+    const b = { ...a, track: 'b' }
+    expect(missingRows([a, b], new Set()).take).toHaveLength(2)
+  })
+})
+
+describe('rowKey', () => {
+  it('treats a re-cased name as the same play', () => {
+    const a = { uts: 5, track: 'Godlike', artist: 'twen' }
+    expect(rowKey(a)).toBe(rowKey({ ...a, artist: 'Twen' }))
   })
 })

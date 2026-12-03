@@ -465,6 +465,35 @@ export interface WorkUnit {
   periods: Period[]
   /** True when this fills gaps rather than refreshing a live period. */
   backfill: boolean
+  /** Set when rebuilding a period from the stale list, to drop it once rebuilt. */
+  stale?: string
+}
+
+// Finished periods that a late scrobble landed in (see catchup.ts). Kept as a list rather
+// than deleting their blobs, so the page keeps serving the old numbers until the rebuild.
+const STALE_KEY = 'meta:v1:stale-periods'
+
+/** Queue the finished periods containing these plays for a rebuild. */
+export async function markStale(env: Env, uts: number[], now: number): Promise<void> {
+  const offset = Number(env.TZ_OFFSET_SECONDS) || 0
+  const add = new Set<string>()
+  for (const u of uts) {
+    for (const kind of ['w', 'm', 'y'] as const) {
+      const period = periodContaining(kind, u, offset)
+      // The live period refreshes on its own schedule.
+      if (period.end <= now) add.add(`${kind}:${period.key}`)
+    }
+  }
+  if (!add.size) return
+  const list = (await env.KV.get<string[]>(STALE_KEY, 'json')) ?? []
+  const next = [...new Set([...list, ...add])]
+  if (next.length !== list.length) await env.KV.put(STALE_KEY, JSON.stringify(next))
+}
+
+/** Drop one rebuilt period from the stale list. */
+export async function clearStale(env: Env, entry: string): Promise<void> {
+  const list = (await env.KV.get<string[]>(STALE_KEY, 'json')) ?? []
+  await env.KV.put(STALE_KEY, JSON.stringify(list.filter((e) => e !== entry)))
 }
 
 // Cost budget, not a count. The backfill is finite (~356 periods, one KV write

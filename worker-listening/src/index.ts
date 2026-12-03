@@ -6,10 +6,28 @@
 // older daily logs from D1.
 
 import { fetchRecentTracks, type NowPlaying, type Scrobble } from './lastfm'
-import { freshRows, gapBelow, type IngestCursor } from './catchup'
+import {
+  catchingUp,
+  freshRows,
+  gapBelow,
+  missingRows,
+  RECONCILE_WINDOW,
+  rowKey,
+  STORE_CAP,
+  type IngestCursor,
+} from './catchup'
 import { findMilestone, type PeriodStats } from './aggregate'
 import { parsePeriod } from './periods'
-import { blobKey, computePeriod, getPeriodIndex, pickWork, PREFIX, YEARS_TOUCHED_KEY } from './period'
+import {
+  blobKey,
+  clearStale,
+  computePeriod,
+  getPeriodIndex,
+  markStale,
+  pickWork,
+  PREFIX,
+  YEARS_TOUCHED_KEY,
+} from './period'
 import {
   countInWindows,
   fetchPeriodRows,
@@ -159,9 +177,38 @@ function insertStatements(env: Env, rows: Scrobble[]): D1PreparedStatement[] {
   return out
 }
 
-async function ingest(env: Env): Promise<void> {
+// Every Last.fm row in [from, to] the archive already has, as rowKey()s. One indexed range read.
+async function storedKeys(env: Env, from: number, to: number): Promise<Set<string>> {
+  const rows = await env.DB.prepare('SELECT uts, track, artist FROM scrobbles WHERE uts BETWEEN ?1 AND ?2')
+    .bind(from, to)
+    .all<{ uts: number; track: string; artist: string }>()
+  return new Set(rows.results.map(rowKey))
+}
+
+/** Archive rows and fold them into the summary tables. Returns how many were genuinely new. */
+async function storeRows(env: Env, rows: Scrobble[], now: number): Promise<number> {
+  if (!rows.length) return 0
+  const written = await env.DB.batch<Scrobble>(insertStatements(env, rows))
+  // Layer 1 moves only for rows that were genuinely new (see summaryStatements).
+  const inserted = written.flatMap((r) => r.results ?? [])
+  // Prior last_uts must be read before the upsert overwrites it — that gap is
+  // what makes a "returning artist" detectable.
+  const prior = await priorLastPlay(env.DB, inserted.map((r) => r.artist))
+  const summary = summaryStatements(env, inserted, prior)
+  if (summary.length) await env.DB.batch(summary)
+
+  // A prior miss means a first-ever artist — wake the enrichment queue.
+  if (inserted.some((r) => !prior.has(r.artist))) await wakeEnrichment(env)
+  // A late row can land in a week/month/year that's already finished and frozen.
+  await markStale(env, inserted.map((r) => r.uts), now)
+  return inserted.length
+}
+
+/** Returns how many rows it stored, so a busy tick can skip the heavy work after it. */
+async function ingest(env: Env): Promise<number> {
   const base = { apiKey: env.LASTFM_API_KEY, user: env.LASTFM_USER, limit: 50 }
   const recent = await fetchRecentTracks(base)
+  const now = Math.floor(Date.now() / 1000)
 
   // now:v1 tells us how far we already got, so we can skip re-offering rows we have.
   const prev = await readJSON<NowBlob>(env, KEY.now)
@@ -171,45 +218,56 @@ async function ingest(env: Env): Promise<void> {
   }
   const newest = recent.scrobbles[0]?.uts ?? cursor.lastPlayed ?? 0
 
-  // Free plan allows 50 D1 queries/invocation and batch() counts each statement
-  // separately; one statement per scrobble hit ~49/tick with computeStats() and
-  // computeHeatmap() still to run. Filtering to what's new and packing the rest
-  // into multi-row INSERTs takes a normal tick to zero or one statement.
-  let fresh = freshRows(recent.scrobbles, cursor)
-  let ingestedThrough = newest
+  // Most ticks: the page is the one already seen (carried in now:v1's `recent`), so nothing
+  // to check. Mid catch-up that shortcut is off — those rows may not be stored yet.
+  const seen = catchingUp(cursor) ? new Set<string>() : new Set((prev?.recent ?? []).map(rowKey))
+  let candidates = freshRows(recent.scrobbles, cursor).filter((s) => !seen.has(rowKey(s)))
+  let walking = false
 
   // A page with nothing old on it may be sitting on a delayed batch (see catchup.ts). Take
-  // the gap's oldest page this tick and hold the cursor there; the newest page is still
-  // what the now-playing bar shows, and its rows land once the walk reaches them.
+  // the gap's oldest page this tick; the newest page is still what the now-playing bar shows.
   const gap = gapBelow(recent.scrobbles, cursor)
   if (gap) {
-    const probe = await fetchRecentTracks({ ...base, ...gap })
+    const range = { ...base, ...gap, limit: STORE_CAP }
+    const probe = await fetchRecentTracks(range)
     if (probe.totalPages > 1) {
-      const oldest = await fetchRecentTracks({ ...base, ...gap, page: probe.totalPages })
-      fresh = oldest.scrobbles
-      ingestedThrough = fresh.length ? Math.max(...fresh.map((s) => s.uts)) : newest
-      console.log(
-        JSON.stringify({ level: 'info', stage: 'ingest', catchUp: probe.total, through: ingestedThrough }),
-      )
+      const oldest = await fetchRecentTracks({ ...range, page: probe.totalPages })
+      candidates = oldest.scrobbles
+      walking = true
     } else {
-      fresh = [...fresh, ...probe.scrobbles]
+      candidates = [...candidates, ...probe.scrobbles]
     }
   }
 
-  if (fresh.length) {
-    const written = await env.DB.batch<Scrobble>(insertStatements(env, fresh))
-    // Layer 1 moves only for rows that were genuinely new (see summaryStatements).
-    const inserted = written.flatMap((r) => r.results ?? [])
-    // Prior last_uts must be read before the upsert overwrites it — that gap is
-    // what makes a "returning artist" detectable.
-    const prior = await priorLastPlay(env.DB, inserted.map((r) => r.artist))
-    const summary = summaryStatements(env, inserted, prior)
-    if (summary.length) await env.DB.batch(summary)
-
-    // A prior miss means a first-ever artist — wake the enrichment queue.
-    if (inserted.some((r) => !prior.has(r.artist))) await wakeEnrichment(env)
+  let ingestedThrough = newest
+  if (candidates.length) {
+    const uts = candidates.map((s) => s.uts)
+    const existing = await storedKeys(env, Math.min(...uts), Math.max(...uts))
+    const { take, more } = missingRows(candidates, existing)
+    await storeRows(env, take, now)
+    // Hold the cursor just under the first row left behind, so the next tick resumes there.
+    if (more) ingestedThrough = take[take.length - 1].uts - 1
+    else if (walking) ingestedThrough = Math.max(...uts)
+    if (take.length) {
+      console.log(JSON.stringify({ level: 'info', stage: 'ingest', stored: take.length, more, walking }))
+    }
+    if (take.length > 1 || more || walking) {
+      await writeNow(env, prev, recent, newest, ingestedThrough)
+      return take.length
+    }
   }
 
+  await writeNow(env, prev, recent, newest, ingestedThrough)
+  return 0
+}
+
+async function writeNow(
+  env: Env,
+  prev: NowBlob | null,
+  recent: Awaited<ReturnType<typeof fetchRecentTracks>>,
+  newest: number,
+  ingestedThrough: number,
+): Promise<void> {
   // Last.fm returns newest-first, so scrobbles[0] is the most recent completed play.
   const next: NowBlob = {
     nowPlaying: recent.nowPlaying,
@@ -225,6 +283,50 @@ async function ingest(env: Env): Promise<void> {
   if (!prev || nowIdentity(prev) !== nowIdentity(next)) {
     await env.KV.put(KEY.now, JSON.stringify(next))
   }
+}
+
+// Where reconcile() remembers a mismatch it already chased and found nothing to fill — say a
+// play deleted on Last.fm, or two identical rows the archive's key folds into one — so it
+// doesn't re-read a week of pages every few minutes for a difference that can't close.
+const RECONCILE_KEY = 'meta:v1:reconcile'
+
+/** Every RECONCILE_EVERY minutes; offset so it never shares a tick with enrichment (even minutes). */
+const RECONCILE_EVERY = 10
+const RECONCILE_MINUTE = 5
+
+/**
+ * The straggler sweep (see catchup.ts): compare Last.fm's count for the last week with the
+ * archive's — one API call and one COUNT — and only on a mismatch read the week and store
+ * what's missing, oldest first. Returns how many rows it stored.
+ */
+async function reconcile(env: Env, now: number): Promise<number> {
+  const from = now - RECONCILE_WINDOW
+  const base = { apiKey: env.LASTFM_API_KEY, user: env.LASTFM_USER, from, to: now }
+  const [head, counted] = await Promise.all([
+    fetchRecentTracks({ ...base, limit: 1 }),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM scrobbles WHERE uts BETWEEN ?1 AND ?2')
+      .bind(from, now)
+      .first<{ n: number }>(),
+  ])
+  const remote = head.total
+  const local = counted?.n ?? 0
+  if (remote <= local) return 0
+  const known = await env.KV.get<{ remote: number; local: number }>(RECONCILE_KEY, 'json')
+  if (known?.remote === remote && known.local === local) return 0
+
+  const rows: Scrobble[] = []
+  const pages = Math.min(Math.ceil(remote / 200), 5)
+  for (let page = 1; page <= pages; page++) {
+    rows.push(...(await fetchRecentTracks({ ...base, limit: 200, page })).scrobbles)
+  }
+  const { take, more } = missingRows(rows, await storedKeys(env, from, now))
+  if (!take.length) {
+    await env.KV.put(RECONCILE_KEY, JSON.stringify({ remote, local }))
+    return 0
+  }
+  const stored = await storeRows(env, take, now)
+  console.log(JSON.stringify({ level: 'info', stage: 'reconcile', remote, local, stored, more }))
+  return stored
 }
 
 async function refreshStats(env: Env): Promise<void> {
@@ -252,6 +354,7 @@ async function runPeriodWork(env: Env, now: number): Promise<void> {
     const stats = await computePeriod(env, period, now)
     await env.KV.put(blobKey(period.kind, period.key), JSON.stringify(stats))
     if (period.kind === 'y') touchedYear = true
+    if (unit.stale) await clearStale(env, unit.stale)
     console.log(
       JSON.stringify({
         level: 'info',
@@ -281,11 +384,20 @@ async function archiveBounds(env: Env): Promise<{ firstDay: string | null }> {
 async function tick(env: Env): Promise<void> {
   // A Last.fm hiccup during ingest must not stop the D1-derived refreshes below.
   try {
-    await ingest(env)
+    // A tick that stored a batch has spent its D1 budget on it; the rest waits a minute.
+    if (await ingest(env)) return
   } catch (err) {
     console.log(JSON.stringify({ level: 'warn', stage: 'ingest', error: String(err) }))
   }
   const now = Math.floor(Date.now() / 1000)
+
+  if (new Date(now * 1000).getUTCMinutes() % RECONCILE_EVERY === RECONCILE_MINUTE) {
+    try {
+      if (await reconcile(env, now)) return
+    } catch (err) {
+      console.log(JSON.stringify({ level: 'warn', stage: 'reconcile', error: String(err) }))
+    }
+  }
 
   const stats = await readJSON<StatsBlob>(env, KEY.stats)
   if (!stats || now - stats.computedAt >= HEAVY_INTERVAL) {
