@@ -75,8 +75,9 @@ export async function requestSnapshot(url: string): Promise<void> {
   }
 }
 
-/** The snapshot closest to when it was saved, or null if the archive has none. */
-async function findSnapshot(url: string, savedAt: number): Promise<string | null> {
+/** The snapshot closest to when it was saved, or null if the archive has none.
+ *  Exported: archive.ts fetches the closest capture's raw HTML for dead pages. */
+export async function findSnapshot(url: string, savedAt: number): Promise<string | null> {
   const stamp = new Date(savedAt * 1000).toISOString().slice(0, 10).replace(/-/g, '')
   try {
     const res = await fetch(
@@ -159,13 +160,17 @@ export async function checkRot(env: Env): Promise<RotResult> {
     } else if (outcome.status === 'failed') {
       failures++
       result.failed++
-      if (failures >= DEAD_AFTER) {
-        result.dead++
-        if (!archive) {
-          archive = await findSnapshot(row.url, row.ts)
-          if (archive) result.archived++
-        }
-      }
+      if (failures >= DEAD_AFTER) result.dead++
+    }
+
+    // A dead row without a snapshot gets one looked up on every pass, whatever
+    // this probe said. A timeout is 'unknown', not 'failed', so gating the
+    // lookup on a failed probe would leave a dead page without a fallback
+    // forever once its probe started timing out — the failures count already
+    // decided it's dead, so the lookup shouldn't depend on this visit's luck.
+    if (failures >= DEAD_AFTER && !archive) {
+      archive = await findSnapshot(row.url, row.ts)
+      if (archive) result.archived++
     }
 
     await env.DB.prepare(

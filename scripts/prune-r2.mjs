@@ -51,15 +51,16 @@ const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
  *
  * Everything else it keeps is discovered by reading the repo, so an object is
  * "orphaned" precisely when nothing in the repo points at it. Worker-written
- * art is different: book covers and article social cards (worker-reading/) and
+ * objects are different: book covers and article social cards (worker-reading/),
+ * the first-party HTML archive (worker-reading/, under archive/reading/), and
  * film posters (worker-watching/) are recorded in those Workers' D1 databases,
  * which are invisible from here. Without this guard every one of them would
- * look orphaned and a `--delete` run would wipe live images off /reading and
- * /watching.
+ * look orphaned and a `--delete` run would wipe live images and archived pages
+ * off /reading and /watching.
  *
  * Any future Worker that writes into this bucket has to be added here too.
  */
-const PROTECTED_PREFIXES = ['images/reading/', 'images/watching/']
+const PROTECTED_PREFIXES = ['images/reading/', 'images/watching/', 'archive/']
 
 const isProtected = (key) => PROTECTED_PREFIXES.some((prefix) => key.startsWith(prefix))
 

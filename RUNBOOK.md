@@ -344,6 +344,8 @@ npm run reading:probe                  # check the Hardcover query, no deploy ne
 npm run reading:probe -- --json
 npm run reading:sync                   # run the Hardcover sync now
 npm run reading:sync -- --covers       # loop until covers stop mirroring
+npm run reading:archive                # one pass of the first-party HTML archive backfill
+npm run reading:archive -- --all       # loop until nothing is left (see "First-party archive")
 npm run reading:split-links            # dump articles to a review file (see "Splitting links out")
 npm run reading:split-links -- --apply # move the rows you marked `link`
 ```
@@ -393,6 +395,30 @@ npx wrangler d1 execute cailinpitt-reading --remote --file=schema-v7.sql
 
 Existing rows start with `checked_at = 0`, so the hourly rot check works through the whole
 archive (3 rows an hour) and fills in reading time for older articles as it goes.
+
+### One-time migration: the first-party archive (do this before deploying)
+
+`schema-v8.sql` adds `archived_at` and `archive_attempts` to both `articles` and `links`. The
+ingest hook and the read API select these, so apply it before deploying:
+
+```bash
+cd worker-reading
+npx wrangler d1 execute cailinpitt-reading --remote --file=schema-v8.sql
+# then deploy the Worker, then the site
+```
+
+`archive_attempts` defaults to 0 and `archived_at` to NULL, so existing rows are simply
+"not archived yet". After deploying, backfill the existing archive:
+
+```bash
+npm run reading:archive -- --all       # from the repo root; needs READING_ADMIN_TOKEN in .env
+```
+
+Each pass archives a handful of unarchived pages (oldest first, across both tables), fetching the
+live page or, for one that's already dead, the closest Wayback capture's raw HTML. A page that
+can't be archived — dead with no snapshot, or persistently blocked — is retried a few passes, then
+left alone so it can't block the rest; `--all` stops when the remainder is empty or stops
+shrinking. New saves are archived at save time, so this is a one-time catch-up.
 
 Save / annotate / remove / move an article or a link:
 
@@ -660,7 +686,7 @@ Needs `COMMENTS_ADMIN_TOKEN` in `.env`, matching the Worker's `ADMIN_TOKEN`.
 | `BLUESKY_IDENTIFIER`, `BLUESKY_APP_PASSWORD` (+ optional `BLUESKY_PDS`) | `publish:atproto` |
 | `LASTFM_API_KEY`, `LASTFM_USER` | `backfill-listening.mjs` |
 | `HARDCOVER_TOKEN` | `reading:probe` |
-| `READING_ADMIN_TOKEN` | `reading:sync` |
+| `READING_ADMIN_TOKEN` | `reading:sync`, `reading:archive` |
 | `WATCHING_ADMIN_TOKEN` | `watching:sync` |
 | `MOVING_ADMIN_TOKEN` | `moving:sync` |
 | `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `STRAVA_REFRESH_TOKEN` | `moving:auth` |
@@ -673,8 +699,8 @@ Needs `COMMENTS_ADMIN_TOKEN` in `.env`, matching the Worker's `ADMIN_TOKEN`.
 
 Overrides for pointing a script at a non-default Worker: `READING_API`, `WATCHING_API`,
 `MOVING_API`, `GUESTBOOK_API`, `COMMENTS_API`, or `--api <url>` on `reading:sync` /
-`watching:sync` / `moving:sync` / `guestbook:list` / `guestbook:rm` / `comments:list` /
-`comments:rm`.
+`reading:archive` / `watching:sync` / `moving:sync` / `guestbook:list` / `guestbook:rm` /
+`comments:list` / `comments:rm`.
 
 Worker secrets (`npx wrangler secret put`, per directory):
 

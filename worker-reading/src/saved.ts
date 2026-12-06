@@ -14,6 +14,8 @@ export interface MoveResult {
   kind: Kind
   /** False when the row was already in the target table (nothing to do). */
   moved: boolean
+  /** Unix seconds the row was (first) saved; set when a row was read. */
+  ts?: number
 }
 
 interface Row {
@@ -30,6 +32,8 @@ interface Row {
   checked_at: number
   failures: number
   archive_url: string | null
+  archived_at: number | null
+  archive_attempts: number
 }
 
 /** Which table holds this id, or null if neither does. */
@@ -55,7 +59,7 @@ export async function moveRow(env: Env, id: string, to: Kind): Promise<MoveResul
 
   const src = await env.DB.prepare(
     `SELECT id, url, title, site, excerpt, note, ${tsCol} AS ts, enriched_at, attempts, last_attempt_at,
-       checked_at, failures, archive_url
+       checked_at, failures, archive_url, archived_at, archive_attempts
      FROM ${from === 'article' ? 'articles' : 'links'} WHERE id = ?1`,
   )
     .bind(id)
@@ -66,13 +70,15 @@ export async function moveRow(env: Env, id: string, to: Kind): Promise<MoveResul
     return already === to ? { id, kind: to, moved: false } : null
   }
 
+  // archived_at / archive_attempts carry over as-is: the R2 copy is keyed by
+  // the same id in both tables, so a move neither creates nor destroys it.
   const insert =
     to === 'link'
       ? env.DB.prepare(
           `INSERT OR IGNORE INTO links
              (id, url, title, site, excerpt, note, saved_at, enriched_at, attempts, last_attempt_at,
-              checked_at, failures, archive_url)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+              checked_at, failures, archive_url, archived_at, archive_attempts)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
         )
       : // image is null: a link never had card art. The enrich cron won't refetch
         // it (enriched_at carries over), which is fine — re-saving it as an
@@ -80,8 +86,8 @@ export async function moveRow(env: Env, id: string, to: Kind): Promise<MoveResul
         env.DB.prepare(
           `INSERT OR IGNORE INTO articles
              (id, url, title, site, excerpt, image, note, read_at, enriched_at, attempts, last_attempt_at,
-              checked_at, failures, archive_url)
-           VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+              checked_at, failures, archive_url, archived_at, archive_attempts)
+           VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
         )
 
   await env.DB.batch([
@@ -99,6 +105,8 @@ export async function moveRow(env: Env, id: string, to: Kind): Promise<MoveResul
       src.checked_at,
       src.failures,
       src.archive_url,
+      src.archived_at,
+      src.archive_attempts,
     ),
     env.DB.prepare(`DELETE FROM ${from === 'article' ? 'articles' : 'links'} WHERE id = ?1`).bind(id),
     to === 'link'
@@ -110,5 +118,5 @@ export async function moveRow(env: Env, id: string, to: Kind): Promise<MoveResul
         ),
   ])
 
-  return { id, url: src.url, kind: to, moved: true }
+  return { id, url: src.url, kind: to, moved: true, ts: src.ts }
 }

@@ -9,9 +9,10 @@ import { readingMinutes } from '../lib/posts'
 import {
   faviconUrl,
   formatBookDate,
-  hostOf,
   hardcoverUrl,
+  hostOf,
   readingImage,
+  savedHref,
   stars,
   titleFromUrl,
   type Article,
@@ -72,12 +73,21 @@ export function BookCard({ book, dateLabel }: { book: Book; dateLabel: 'started'
 // Below this a count is more likely a paywall teaser than the article.
 const MIN_ARTICLE_WORDS = 250
 
-/** Where a saved url should take you: the Wayback copy once the page is gone. */
-const savedHref = (item: { url: string; dead?: boolean; archiveUrl?: string | null }) =>
-  item.dead && item.archiveUrl ? item.archiveUrl : item.url
-
-function RotBadge({ item }: { item: { dead?: boolean; archiveUrl?: string | null } }) {
+// "archived" whether the copy is first-party (this site) or on the Wayback
+// Machine — the badge says the link was rescued, not where the copy lives.
+function RotBadge({
+  item,
+}: {
+  item: { dead?: boolean; archivedAt?: number | null; archiveUrl?: string | null }
+}) {
   if (!item.dead) return null
+  if (item.archivedAt) {
+    return (
+      <span className="rot-badge" title="The original page is gone; this opens the archived copy on this site">
+        archived
+      </span>
+    )
+  }
   return item.archiveUrl ? (
     <span className="rot-badge" title="The original page is gone; this opens the Wayback Machine copy">
       archived

@@ -42,6 +42,8 @@ export interface Article {
   dead?: boolean
   /** Wayback snapshot to link instead; only set when dead. */
   archiveUrl?: string | null
+  /** First-party copy stored on this site; only set when dead. */
+  archivedAt?: number | null
 }
 
 export interface ArticlePage {
@@ -62,6 +64,8 @@ export interface Link {
   savedAt: number
   dead?: boolean
   archiveUrl?: string | null
+  /** First-party copy stored on this site; only set when dead. */
+  archivedAt?: number | null
 }
 
 export interface LinkPage {
@@ -237,6 +241,22 @@ export const readingImage = (src: string | null): string | null => imageUrl(src 
 
 export const hardcoverUrl = (book: Book): string | null =>
   book.slug ? `https://hardcover.app/books/${book.slug}` : null
+
+/** Where a saved url should take you: the first-party copy once the page is
+ *  gone, then the Wayback snapshot, then the original. */
+export function savedHref(item: {
+  id: string
+  url: string
+  dead?: boolean
+  archivedAt?: number | null
+  archiveUrl?: string | null
+}): string {
+  if (item.dead) {
+    if (item.archivedAt) return `${API_BASE}/archive/${item.id}`
+    if (item.archiveUrl) return item.archiveUrl
+  }
+  return item.url
+}
 
 /** Readable stand-in when a metadata fetch never got a title: de-slugified last
  *  path segment plus host. Raw URL if it won't parse. */

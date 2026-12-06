@@ -31,10 +31,10 @@ export async function ingestLink(env: Env, input: ArticleInput): Promise<IngestR
 
   // Already saved as an article? Moving it here is the whole point of the split.
   if ((await env.DB.prepare('SELECT id FROM articles WHERE id = ?1').bind(id).first())) {
-    await moveRow(env, id, 'link')
+    const moved = await moveRow(env, id, 'link')
     const note = cleanNote(input.note)
     if (note) await env.DB.prepare('UPDATE links SET note = ?2 WHERE id = ?1').bind(id, note).run()
-    return { id, url, stored: true, moved: true, noted: note ? true : undefined }
+    return { id, url, stored: true, moved: true, noted: note ? true : undefined, savedAt: moved?.ts }
   }
 
   const meta = await fetchMetadata(url)
@@ -61,7 +61,7 @@ export async function ingestLink(env: Env, input: ArticleInput): Promise<IngestR
     env.DB.prepare('UPDATE stats SET links = links + 1 WHERE id = 1'),
   ])
 
-  return { id, url, stored: true }
+  return { id, url, stored: true, savedAt: input.readAt ?? now }
 }
 
 /** Set or extend a link's note. Copy of annotateArticle, on the `links` table. */

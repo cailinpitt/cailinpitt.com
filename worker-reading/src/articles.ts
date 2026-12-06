@@ -32,6 +32,8 @@ export interface IngestResult {
   noted?: boolean
   /** True when the url was carried over from the other table (article ⇄ link). */
   moved?: boolean
+  /** Unix seconds the row was (or was first) saved; set when stored. */
+  savedAt?: number
 }
 
 /**
@@ -82,10 +84,10 @@ export async function ingestArticle(env: Env, input: ArticleInput): Promise<Inge
   // Saved as a bare link before? "Save as article" means promote it — move the
   // row over rather than duplicating the url across both tables.
   if ((await env.DB.prepare('SELECT id FROM links WHERE id = ?1').bind(id).first())) {
-    await moveRow(env, id, 'article')
+    const moved = await moveRow(env, id, 'article')
     const note = cleanNote(input.note)
     if (note) await env.DB.prepare('UPDATE articles SET note = ?2 WHERE id = ?1').bind(id, note).run()
-    return { id, url, stored: true, moved: true, noted: note ? true : undefined }
+    return { id, url, stored: true, moved: true, noted: note ? true : undefined, savedAt: moved?.ts }
   }
 
   const meta = await fetchMetadata(url)
@@ -116,7 +118,7 @@ export async function ingestArticle(env: Env, input: ArticleInput): Promise<Inge
     env.DB.prepare('UPDATE stats SET articles = articles + 1 WHERE id = 1'),
   ])
 
-  return { id, url, stored: true }
+  return { id, url, stored: true, savedAt: input.readAt ?? now }
 }
 
 /**

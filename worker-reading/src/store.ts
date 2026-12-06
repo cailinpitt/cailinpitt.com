@@ -50,6 +50,8 @@ export interface Article {
   dead: boolean
   /** Wayback snapshot to link instead. Only set when dead. */
   archiveUrl: string | null
+  /** Unix seconds the first-party copy was stored (see archive.ts). Only set when dead. */
+  archivedAt: number | null
 }
 
 export interface Link {
@@ -62,6 +64,8 @@ export interface Link {
   savedAt: number
   dead: boolean
   archiveUrl: string | null
+  /** Unix seconds the first-party copy was stored (see archive.ts). Only set when dead. */
+  archivedAt: number | null
 }
 
 export interface BookPage {
@@ -115,6 +119,7 @@ interface ArticleRow {
   words: number | null
   dead: number
   archive_url: string | null
+  archived_at: number | null
 }
 
 interface LinkRow {
@@ -127,6 +132,7 @@ interface LinkRow {
   saved_at: number
   dead: number
   archive_url: string | null
+  archived_at: number | null
 }
 
 const toBook = (r: BookRow): Book => ({
@@ -143,9 +149,11 @@ const toBook = (r: BookRow): Book => ({
   finishedAt: r.finished_at,
 })
 
-// archive_url only goes out for a dead row; a live one links to the page itself.
+// archive_url and archived_at only go out for a dead row; a live one links to
+// the page itself, and its first-party copy is just a backup, not a target.
 const ROT_COLS = `failures >= ${DEAD_AFTER} AS dead,
-  CASE WHEN failures >= ${DEAD_AFTER} THEN archive_url END AS archive_url`
+  CASE WHEN failures >= ${DEAD_AFTER} THEN archive_url END AS archive_url,
+  CASE WHEN failures >= ${DEAD_AFTER} THEN archived_at END AS archived_at`
 
 const ARTICLE_COLS = `id, url, title, site, excerpt, image, note, read_at, words, ${ROT_COLS}`
 
@@ -161,6 +169,7 @@ const toArticle = (r: ArticleRow): Article => ({
   words: r.words,
   dead: Boolean(r.dead),
   archiveUrl: r.archive_url,
+  archivedAt: r.archived_at,
 })
 
 const LINK_COLS = `id, url, title, site, excerpt, note, saved_at, ${ROT_COLS}`
@@ -175,6 +184,7 @@ const toLink = (r: LinkRow): Link => ({
   savedAt: r.saved_at,
   dead: Boolean(r.dead),
   archiveUrl: r.archive_url,
+  archivedAt: r.archived_at,
 })
 
 // Cursor is composite (`<read_at>:<id>`), not a bare timestamp: two articles

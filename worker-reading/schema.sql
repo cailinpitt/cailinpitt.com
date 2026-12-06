@@ -76,6 +76,10 @@ CREATE TABLE IF NOT EXISTS articles (
   checked_at      INTEGER NOT NULL DEFAULT 0,
   failures        INTEGER NOT NULL DEFAULT 0,
   archive_url     TEXT,                -- Wayback snapshot, shown once dead
+  -- First-party HTML archive (src/archive.ts, schema-v8.sql): the copy lives in
+  -- R2 at archive/reading/<id>.html; only the timestamp is worth a column.
+  archived_at     INTEGER,
+  archive_attempts INTEGER NOT NULL DEFAULT 0,
   -- Hostname minus "www." (schema-v7.sql); VIRTUAL, never written.
   host TEXT GENERATED ALWAYS AS (
     CASE WHEN substr(url, instr(url, '://') + 3, 4) = 'www.'
@@ -120,6 +124,9 @@ CREATE TABLE IF NOT EXISTS links (
   checked_at      INTEGER NOT NULL DEFAULT 0,
   failures        INTEGER NOT NULL DEFAULT 0,
   archive_url     TEXT,                -- Wayback snapshot, shown once dead
+  -- First-party HTML archive (src/archive.ts, schema-v8.sql).
+  archived_at     INTEGER,
+  archive_attempts INTEGER NOT NULL DEFAULT 0,
   -- Hostname minus "www." (schema-v7.sql); VIRTUAL, never written.
   host TEXT GENERATED ALWAYS AS (
     CASE WHEN substr(url, instr(url, '://') + 3, 4) = 'www.'

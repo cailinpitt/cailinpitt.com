@@ -30,7 +30,8 @@ const BOILERPLATE_RE =
   /data.?min(e|ing)|automated means|subscribe to (read|continue)|sign in to|enable javascript|accept (all )?cookies|all rights reserved|©\s*\d{4}/i
 
 export const HONEST_UA = 'Mozilla/5.0 (compatible; cailinpitt.com-reading/1.0; +https://cailinpitt.com)'
-const UNFURL_UA = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)'
+/** Also used by archive.ts: the same two UAs, in the same order. */
+export const UNFURL_UA = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)'
 
 /** Tried in order; the unfurler UA only on a block or failure. */
 const ATTEMPTS = [HONEST_UA, UNFURL_UA]

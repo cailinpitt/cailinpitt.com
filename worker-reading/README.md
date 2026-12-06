@@ -20,10 +20,12 @@ Backs [`cailinpitt.com/reading`](https://cailinpitt.com/reading) and
 | `src/metadata.ts` | og:/twitter:/JSON-LD/`<p>` extraction via `HTMLRewriter`, with a link-unfurler UA retry |
 | `src/enrich.ts` | hourly retry of articles *and* links whose card came back without a title |
 | `src/rot.ts` | hourly link-rot check, Wayback snapshot at save time and lookup once dead, word-count backfill |
+| `src/archive.ts` | first-party HTML archive: fetch + store a copy of each saved page in R2, serve it, backfill the existing archive |
+| `src/annotate.ts` | make a stored copy readable on its own (`<base>` + banner) — pure, no worker bindings |
 | `src/images.ts` | mirrors covers + article social cards into R2 |
 | `src/store.ts` | D1 reads for the bundle and article/link pagination |
 | `src/text.ts` | the `curl reading.cailinpitt.com` view |
-| `schema.sql` | `books`, `articles`, `links`, `stats` (apply `schema-v6.sql` and `schema-v7.sql` to an existing DB) |
+| `schema.sql` | `books`, `articles`, `links`, `stats` (apply `schema-v6.sql`, `schema-v7.sql`, and `schema-v8.sql` to an existing DB) |
 
 ## Endpoints
 
@@ -37,10 +39,12 @@ Backs [`cailinpitt.com/reading`](https://cailinpitt.com/reading) and
 | `GET /articles?q=&site=` `GET /links?q=&site=` | — | filtered pages (combine with `cursor`). `q`: every word must appear in the title, excerpt, note, or url. `site`: a hostname, `www.` ignored |
 | `GET /stats?kind=articles\|links` | — | total, this year, saves per week (26 weeks), top 10 sites, busiest weekday, longest daily streak. Edge-cached for an hour |
 | `GET /` or `/reading` | — | terminal view for CLI user-agents, else a 302 (`no-store`) |
+| `GET /archive/<id>` | — | the first-party copy of a saved page, annotated (`<base>` + banner). Served even if the row was deleted — the R2 object carries the url and save date. 404 when there's no copy |
 | `POST /ingest` | `Bearer INGEST_TOKEN` | save a url. `{"kind":"link"}` → `links`, otherwise `articles` |
 | `PATCH /ingest` | `Bearer INGEST_TOKEN` | set/extend the note; `{"kind":…}` moves the row between tables |
 | `DELETE /ingest` | `Bearer INGEST_TOKEN` | remove it (from whichever table has it, or the given `kind`) |
 | `POST /sync` | `Bearer ADMIN_TOKEN` | run the Hardcover sync now (constant-time token compare) |
+| `POST /archive` | `Bearer ADMIN_TOKEN` | one pass of the first-party archive backfill — `scripts/reading-archive.mjs` loops it until caught up |
 
 `/ingest` accepts `url` or `id`, allows any origin, and is never cached. Saving a url as a `link`
 that already exists as an article (or vice versa) **moves** it rather than duplicating it.
@@ -57,9 +61,10 @@ npx wrangler secret put HARDCOVER_TOKEN
 # 2. Database — paste database_id into wrangler.jsonc
 npx wrangler d1 create cailinpitt-reading
 npm run schema:remote
-# On an existing DB, apply migrations in order instead: schema-v2 … schema-v6.
-# schema-v6 adds the `links` table and `stats.links` — apply it *before* deploying
-# the code that reads them (see RUNBOOK.md).
+# On an existing DB, apply migrations in order instead: schema-v2 … schema-v8.
+# schema-v6 adds the `links` table and `stats.links`; schema-v8 adds the first-party
+# archive columns (archived_at, archive_attempts) — apply each *before* deploying the
+# code that reads them (see RUNBOOK.md).
 
 # 3. Tokens. Put the same values in the repo-root .env as INGEST_TOKEN and
 #    READING_ADMIN_TOKEN — Cloudflare secrets are write-only, so .env is the
@@ -243,6 +248,29 @@ nothing either way. After `DEAD_AFTER` (2) consecutive failures the row is dead:
 and the site links the snapshot instead. A later successful check resets it. The same visit
 fills in `words` for articles saved before word counts existed.
 
+### First-party HTML archive
+
+The Wayback Machine is a third party: it may never have captured a page, and a capture can be
+pulled. So each saved page also gets a **first-party copy in R2** (`src/archive.ts`), and a dead
+link goes to *that* before it goes to Wayback. The site's `savedHref` resolves a dead url as
+first-party copy → Wayback snapshot → original.
+
+- **Key** is `archive/reading/<id>.html` — the same `<id>` as the D1 row (a hash of the canonical
+  url), so a copy survives a move between `articles` and `links` and a re-save reuses it. The
+  original url and save date ride along in the object's `customMetadata`, so `GET /archive/<id>`
+  can serve a copy whose row was deleted.
+- **Capture** happens at save time (fire-and-forget from `/ingest`, `archiveAndMark`) and for the
+  existing archive via `POST /archive` (`backfillArchive`). A page that is already dead falls back
+  to the closest Wayback capture's **raw** HTML (`id_` = unmodified, no toolbar or rewritten urls).
+- **Serving** (`serveArchive`) re-annotates the stored bytes on every request: a `<base>` so
+  root-relative urls resolve against the original site, and a banner saying what this is and when
+  it was saved. The annotation is string surgery, not a parser (`src/annotate.ts`) — a copy that
+  resists the insertions is served as-is rather than dropped.
+- **Attempts** are capped (`MAX_ARCHIVE_ATTEMPTS`, 3) so a permanently-dead page with no snapshot
+  can't block the backfill; it drops out and the row falls back to the Wayback link, or shows as
+  dead. `archived_at` is only sent by the read API for a dead row — a live page's copy is a backup,
+  not a target.
+
 ### Search and stats
 
 `?q=` is a `LIKE` over title, excerpt, note, and url rather than FTS5: at a few thousand rows a
@@ -355,6 +383,31 @@ npx wrangler d1 execute cailinpitt-reading --remote \
   --command "SELECT url, title, site, note, saved_at FROM links ORDER BY saved_at DESC LIMIT 5"
 ```
 
+### Archive
+
+```bash
+npm run reading:archive              # from the repo root; one pass
+npm run reading:archive -- --all     # keep going until nothing is left
+```
+
+Loops `POST /archive`, pacing at 6s between passes. Each pass archives up to a handful of
+unarchived pages (oldest first, across articles and links), fetching the live page or, for one
+that's already gone, the closest Wayback capture's raw HTML. A page that can't be archived — dead
+with no snapshot, or persistently blocked — is retried a few passes, then left alone so it can't
+block the rest; `--all` stops when the remainder is empty or stops shrinking. Needs
+`READING_ADMIN_TOKEN` in `.env` (the Worker's `ADMIN_TOKEN` secret).
+
+Confirm one landed:
+
+```bash
+npx wrangler d1 execute cailinpitt-reading --remote \
+  --command "SELECT COUNT(*) AS archived FROM articles WHERE archived_at IS NOT NULL"
+curl -sI https://reading.cailinpitt.com/archive/<id> | head -1   # want: 200
+```
+
+`annotateHtml` (the `<base>` + banner surgery) and the site's `savedHref` resolution are covered
+by `tests/reading-archive.test.ts`.
+
 ## Terminal view
 
 ```bash
@@ -374,10 +427,13 @@ package would couple them for ~60 lines of string padding.
 
 ## R2
 
-Covers and social cards are mirrored into the **same bucket the photos use**, under
-`images/reading/`, served from `images.cailinpitt.com`.
+Covers, social cards, and the first-party HTML archive are mirrored into the **same bucket the
+photos use**, served from `images.cailinpitt.com`:
+
+- `images/reading/` — covers and article social cards (content-addressed).
+- `archive/reading/<id>.html` — the first-party copy of each saved page (keyed by row id).
 
 `scripts/prune-r2.mjs` decides what to delete by reading the repo, and these objects are
 referenced only from D1 — invisible from there. Its `PROTECTED_PREFIXES` guard lists
-`images/reading/` for exactly that reason. **Do not remove it**: without it, `npm run
-images:prune -- --delete` would wipe every cover off the site.
+`images/reading/` and `archive/` for exactly that reason. **Do not remove it**: without it,
+`npm run images:prune -- --delete` would wipe every cover and every archived page off the site.

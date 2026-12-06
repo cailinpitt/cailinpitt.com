@@ -6,6 +6,7 @@
 //  fetch: serve the bundle from D1 behind the edge cache, and manage articles
 //    at /ingest (POST save, PATCH note, DELETE remove). No KV — see store.ts.
 
+import { archiveAndMark, backfillArchive, serveArchive } from './archive'
 import { annotateArticle, deleteArticle, ingestArticle, resolveId } from './articles'
 import { reenrich } from './enrich'
 import { annotateLink, deleteLink, ingestLink } from './links'
@@ -274,6 +275,14 @@ export default {
           if (!result) return jsonNoStore({ error: `not a usable url: ${target}` }, 400, cors)
           // A snapshot from the day it was saved, for when the page later disappears.
           if (result.stored && !result.moved) ctx.waitUntil(requestSnapshot(result.url))
+          // A first-party copy in R2, for when the page disappears and Wayback has
+          // none. Skips itself when the row already has a copy (a re-save or a
+          // move), so it costs a fetch only for genuinely new pages.
+          if (result.stored) {
+            const table = kind === 'link' ? 'links' : 'articles'
+            const savedAt = result.savedAt ?? Math.floor(Date.now() / 1000)
+            ctx.waitUntil(archiveAndMark(env, table, result.id, result.url, savedAt))
+          }
           console.log(JSON.stringify({ level: 'info', ingest: { kind: kind ?? 'article', ...result } }))
           return jsonNoStore(result, 200, cors)
         }
@@ -362,6 +371,35 @@ export default {
         )
       }
 
+      // One pass of the first-party archive backfill (src/archive.ts) —
+      // scripts/reading-archive.mjs loops it until the archive is caught up.
+      if (url.pathname === '/archive') {
+        if (request.method !== 'POST') {
+          return new Response('Method not allowed', { status: 405, headers: cors })
+        }
+        if (!authorized(request, env.ADMIN_TOKEN)) {
+          return new Response('Unauthorized', { status: 401, headers: cors })
+        }
+        let body: string
+        let status = 200
+        try {
+          const result = await backfillArchive(env)
+          console.log(JSON.stringify({ level: 'info', archive: result }))
+          body = JSON.stringify(result)
+        } catch (err) {
+          console.log(JSON.stringify({ level: 'error', stage: 'archive', error: String(err) }))
+          body = JSON.stringify({ error: String(err) })
+          status = 500
+        }
+        return withCors(
+          new Response(body, {
+            status,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          }),
+          cors,
+        )
+      }
+
       if (url.pathname === '/reading.json') {
         return cached(url, 'bundle', ctx, cors, async () =>
           json(await buildBundle(env.DB, localYear(Number(env.TZ_OFFSET_SECONDS) || 0)), LIVE_TTL),
@@ -433,6 +471,19 @@ export default {
         return cached(url, 'stats', ctx, cors, async () =>
           json(await buildSavedStats(env.DB, kind, offset, localYear(offset)), STATS_TTL),
         )
+      }
+
+      // The first-party copy of a saved page (src/archive.ts). Served even when
+      // the row is gone — the R2 object carries the url and save date, so a
+      // deleted article's copy still resolves. No edge cache: the body is
+      // annotated per request (banner date) and the objects are immutable.
+      const archiveId = url.pathname.match(/^\/archive\/([a-f0-9]{16})$/)?.[1]
+      if (archiveId) {
+        if (request.method !== 'GET') {
+          return new Response('Method not allowed', { status: 405, headers: cors })
+        }
+        const res = await serveArchive(env, archiveId)
+        return res ?? new Response('Not found', { status: 404, headers: cors })
       }
 
       // 302 + no-store: this response is User-Agent dependent (terminal view
