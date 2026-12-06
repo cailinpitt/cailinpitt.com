@@ -70,10 +70,10 @@ async function main() {
 
   let previous = null
   let flat = 0
-  for (let pass = 1; pass <= MAX_PASSES; pass++) {
+  for (let n = 1; n <= MAX_PASSES; n++) {
     const result = await pass()
     console.log(
-      `  pass ${String(pass).padStart(2)}  ` +
+      `  pass ${String(n).padStart(2)}  ` +
         `+${result.archived} archived, ${result.failed} failed, ${result.remaining} remaining`,
     )
 
