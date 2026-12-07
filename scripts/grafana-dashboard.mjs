@@ -97,7 +97,15 @@ const multiStat = (title, list, { description, unit = 'none', noValue = '0' } = 
   title,
   description,
   datasource: DS,
-  fieldConfig: { defaults: { color: { mode: 'fixed', fixedColor: 'text' }, unit, noValue }, overrides: [] },
+  fieldConfig: {
+    defaults: { color: { mode: 'fixed', fixedColor: 'text' }, unit, noValue },
+    // Named by query: the stat panel drops legendFormat on instant queries and
+    // shows "Value #A" instead.
+    overrides: list.map(([, name], i) => ({
+      matcher: { id: 'byFrameRefID', options: String.fromCharCode(65 + i) },
+      properties: [{ id: 'displayName', value: name }],
+    })),
+  },
   options: {
     colorMode: 'none',
     graphMode: 'none',
@@ -117,8 +125,12 @@ const colors = (map) =>
 
 const OUTCOME_COLORS = colors({ ok: 'green', success: 'green', partial: 'orange', error: 'red', failure: 'red', cancelled: 'purple', skipped: 'text' })
 
-/** A time series. `bars` stacks counts; otherwise lines. */
-const series = (title, list, { description, unit = 'none', interval = '1h', bars = false, overrides = [], legend = 'list', min = 0 } = {}) => ({
+/**
+ * A time series. `bars` stacks counts; otherwise lines. `interval` is the
+ * smallest bucket. Keep it short: Grafana snaps the query's end back to a whole
+ * bucket, so 1h buckets would hide the current hour and 1d ones all of today.
+ */
+const series = (title, list, { description, unit = 'none', interval = '10m', bars = false, overrides = [], legend = 'list', min = 0 } = {}) => ({
   type: 'timeseries',
   title,
   description,
@@ -130,7 +142,7 @@ const series = (title, list, { description, unit = 'none', interval = '1h', bars
       min,
       custom: bars
         ? { drawStyle: 'bars', fillOpacity: 80, lineWidth: 1, stacking: { group: 'A', mode: 'normal' } }
-        : { drawStyle: 'line', lineWidth: 2, fillOpacity: 0, spanNulls: true, showPoints: 'never' },
+        : { drawStyle: 'line', lineWidth: 2, fillOpacity: 0, spanNulls: true, showPoints: 'auto' },
     },
     overrides,
   },
@@ -155,13 +167,16 @@ const pie = (title, expr, by, { description } = {}) => ({
   title,
   description,
   datasource: DS,
-  fieldConfig: { defaults: { displayName: `\${__field.labels.${by}}`, unit: 'none' }, overrides: [] },
+  interval: '10m',
+  fieldConfig: { defaults: { unit: 'none' }, overrides: [] },
   options: {
     pieType: 'donut',
     legend: { displayMode: 'table', placement: 'right', values: ['value', 'percent'] },
-    reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false },
+    // Summed over a range query: an instant query reaches the pie as a single
+    // unlabelled "Value #A".
+    reduceOptions: { calcs: ['sum'], fields: '', values: false },
   },
-  targets: [target(expr, { instant: true, legend: `{{${by}}}` })],
+  targets: [target(expr, { legend: `{{${by}}}` })],
 })
 
 /** Labels of an instant query (or several, merged on their labels) as table columns. */
@@ -272,15 +287,15 @@ place(
 )
 place(
   series(
-    'Cron runs per hour by outcome',
+    'Cron runs by outcome',
     [[`sum by (outcome) (count_over_time(${cron()} [$__interval]))`, '{{outcome}}']],
-    { bars: true, overrides: OUTCOME_COLORS, description: 'Listening alone is 60 an hour; moving 6; reading and watching 1 each.' },
+    { bars: true, overrides: OUTCOME_COLORS, description: 'Listening runs every minute, moving every 10, reading and watching hourly.' },
   ),
   9,
   8,
 )
 place(
-  series('Cron run duration (max per hour)', [[`max by (worker) (max_over_time(${cron()} | unwrap duration_ms [$__interval]))`, '{{worker}}']], {
+  series('Cron run duration (max)', [[`max by (worker) (max_over_time(${cron()} | unwrap duration_ms [$__interval]))`, '{{worker}}']], {
     unit: 'ms',
     description: 'Wall time of each run, including D1 and upstream fetches. Reading and watching stop themselves around their deadlines; a run pinned there is doing more work than it can finish.',
   }),
@@ -329,7 +344,7 @@ place(
       [`sum(sum_over_time(${cronOf('reading')} | unwrap sync_coversMirrored [$__interval]))`, 'covers mirrored'],
       [`max(max_over_time(${cronOf('reading')} | unwrap sync_coversRemaining [$__interval]))`, 'covers still to mirror'],
     ],
-    { interval: '1h', description: 'From the hourly reading cron: the Hardcover book sync, article re-enrichment, and the link-rot check. Covers still to mirror should drain to 0.' },
+    { description: 'From the hourly reading cron: the Hardcover book sync, article re-enrichment, and the link-rot check. Covers still to mirror should drain to 0.' },
   ),
   8,
   8,
@@ -343,7 +358,7 @@ place(
       [`sum(sum_over_time(${cronOf('watching')} | unwrap postersMirrored [$__interval]))`, 'posters mirrored'],
       [`max(max_over_time(${cronOf('watching')} | unwrap postersRemaining [$__interval]))`, 'posters still to mirror'],
     ],
-    { interval: '1h', description: 'From the hourly watching cron. Posters still to mirror should drain to 0.' },
+    { description: 'From the hourly watching cron. Posters still to mirror should drain to 0.' },
   ),
   8,
   8,
@@ -357,7 +372,7 @@ place(
       [`sum(sum_over_time(${cronOf('moving')} | unwrap gas_weeks [$__interval]))`, 'gas-price weeks stored'],
       [`sum(count_over_time(${cronOf('moving', ' | complete = "false"')} [$__interval]))`, 'syncs cut short by page budget'],
     ],
-    { interval: '1h', description: 'From the 10-minute moving cron. "Cut short" means the sync hit PAGE_BUDGET before reaching the end; the next run carries on.' },
+    { description: 'From the 10-minute moving cron. "Cut short" means the sync hit PAGE_BUDGET before reaching the end; the next run carries on.' },
   ),
   8,
   8,
@@ -435,7 +450,7 @@ place(
   12,
   10,
 )
-place(pie('Clients', `sum by (client) (count_over_time(${req()} [$__range]))`, 'client', {
+place(pie('Clients', `sum by (client) (count_over_time(${req()} [$__interval]))`, 'client', {
   description: 'From the user agent. cli is curl/wget and friends hitting the text views; bot is crawlers and link previews; none sent no user agent.',
 }), 6, 10)
 place(
@@ -486,9 +501,9 @@ place(
 )
 place(
   series(
-    'Writes per day',
+    'Writes',
     writes.map((w) => [`sum(count_over_time(${writeExpr(w)} [$__interval]))`, w[3]]),
-    { bars: true, interval: '1d' },
+    { bars: true },
   ),
   10,
   10,
@@ -499,7 +514,6 @@ place(
     [[`sum by (worker, route) (count_over_time({job="cailinpitt", kind="request", worker=~"comments|guestbook|notes|photos|reading|moving"} | json | method = "POST" | status >= 400 [$__interval]))`, '{{worker}} {{route}}']],
     {
       bars: true,
-      interval: '1h',
       description: 'POSTs answered 4xx/5xx: failed Turnstile, validation, rate limits, a bad token. A run of these on your own endpoints (photos, reading, notes) means a Shortcut or token broke.',
     },
   ),
@@ -528,9 +542,8 @@ place(
   8,
 )
 place(
-  series('Runs per day by outcome', [[`sum by (workflow, outcome) (count_over_time(${wf()} [$__interval]))`, '{{workflow}} {{outcome}}']], {
+  series('Workflow runs by outcome', [[`sum by (workflow, outcome) (count_over_time(${wf()} [$__interval]))`, '{{workflow}} {{outcome}}']], {
     bars: true,
-    interval: '1d',
   }),
   9,
   8,
@@ -542,7 +555,7 @@ place(
       [`max by (workflow) (max_over_time(${wf()} | unwrap duration_s [$__interval]))`, '{{workflow}} (s)'],
       [`sum(sum_over_time(${wf(' | workflow = "ingest-photos"')} | unwrap photos [$__interval]))`, 'photos ingested'],
     ],
-    { interval: '1d', description: 'Duration is the whole run, queue time included. Photos counts what each ingest run found waiting in R2.' },
+    { description: 'Duration is the whole run, queue time included. Photos counts what each ingest run found waiting in R2.' },
   ),
   9,
   8,
