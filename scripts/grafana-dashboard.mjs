@@ -190,7 +190,7 @@ const pie = (title, expr, by, { description } = {}) => ({
 })
 
 /** Labels of an instant query (or several, merged on their labels) as table columns. */
-const table = (title, list, { description, rename = {}, sortBy, hide = [], overrides = [] } = {}) => ({
+const table = (title, list, { description, rename = {}, sortBy, hide = [], overrides = [], order = [] } = {}) => ({
   type: 'table',
   title,
   description,
@@ -200,7 +200,15 @@ const table = (title, list, { description, rename = {}, sortBy, hide = [], overr
   targets: list.map(([expr], i) => ({ ...target(expr, { instant: true, ref: String.fromCharCode(65 + i) }), format: 'table' })),
   transformations: [
     { id: 'merge', options: {} },
-    { id: 'organize', options: { excludeByName: Object.fromEntries(['Time', ...hide].map((k) => [k, true])), renameByName: rename } },
+    {
+      id: 'organize',
+      options: {
+        excludeByName: Object.fromEntries(['Time', ...hide].map((k) => [k, true])),
+        renameByName: rename,
+        // Column order, by the fields' names before renaming; the rest follow.
+        indexByName: Object.fromEntries(order.map((k, i) => [k, i])),
+      },
+    },
   ],
 })
 
@@ -651,14 +659,65 @@ place(
   6,
   10,
 )
+// Not found. Every 404 event carries the raw path, plus (since the event got
+// them) the user agent and the referring page.
+const nf = (filter = '') => req(` | route = "(not found)"${filter}`)
+const NF_NOTE = 'Requests to the Workers (the *.cailinpitt.com APIs) that 404ed. Most are scanners probing for WordPress, .env files and the like; a real-looking path, especially one with a referrer, is a broken link.'
+
+row('Not found')
+
 place(
-  table('Not found (top paths)', [[`topk(25, sum by (worker, path) (count_over_time(${req(' | route = "(not found)"')} [$__range])))`]], {
-    description: 'The paths that 404ed most. Mostly scanners; a real path here is a broken link somewhere.',
+  series('404s by worker', [[`sum by (worker) (count_over_time(${nf()} [$__interval]))`, '{{worker}}']], { bars: true, description: NF_NOTE }),
+  12,
+  8,
+)
+place(pie('404s by client', `sum by (client) (count_over_time(${nf()} [$__interval]))`, 'client', {
+  description: 'From the user agent. A pile of cli/bot/none here is scanning; browser 404s are more likely real people following a bad link.',
+}), 6, 8)
+place(
+  table('404s by country', [[`topk(15, sum by (country) (count_over_time(${nf()} [$__range])))`]], {
     rename: { 'Value #A': 'hits', Value: 'hits' },
     sortBy: 'hits',
   }),
-  24,
+  6,
   8,
+)
+place(
+  table(
+    'Paths that 404ed',
+    [
+      [`topk(100, sum by (worker, method, path) (count_over_time(${nf()} [$__range])))`],
+      [`max by (worker, method, path) (max_over_time(${nf()} | unwrap ts [$__range]))`],
+    ],
+    {
+      description: `${NF_NOTE} Top 100 in the selected range.`,
+      rename: { 'Value #A': 'hits', 'Value #B': 'last seen' },
+      order: ['worker', 'method', 'path', 'Value #A', 'Value #B'],
+      sortBy: 'hits',
+      overrides: [{ matcher: { id: 'byName', options: 'last seen' }, properties: [{ id: 'unit', value: 'dateTimeFromNow' }] }],
+    },
+  ),
+  14,
+  12,
+)
+place(
+  table('Broken links (404s with a referrer)', [[`topk(50, sum by (referer, worker, path) (count_over_time(${nf(' | referer != ""')} [$__range])))`]], {
+    order: ['referer', 'worker', 'path'],
+    description: 'The page a visitor or app was on when it requested a path that doesn\'t exist. Fix the link at the referrer, or add a redirect.',
+    rename: { 'Value #A': 'hits', Value: 'hits' },
+    sortBy: 'hits',
+  }),
+  10,
+  12,
+)
+place(
+  logs(
+    'Recent 404s (newest first)',
+    `${nf()} | line_format "{{.method}} {{.host}}{{.path}} · {{.client}}{{ if .country }} · {{.country}}{{ end }}{{ if .referer }} · from {{.referer}}{{ end }}{{ if .ua }} · {{.ua}}{{ end }}"`,
+    { description: 'Every 404 with what is known about it. The user agent and referrer are only recorded on 404s.' },
+  ),
+  24,
+  10,
 )
 
 // ---------------------------------------------------------------- Interactions

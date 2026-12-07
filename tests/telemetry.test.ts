@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clientOf, instrument, noteError, routeOf } from '../shared/telemetry'
+import { clientOf, instrument, notFoundSource, noteError, routeOf } from '../shared/telemetry'
 
 describe('routeOf', () => {
   it('folds ids, years and period keys', () => {
@@ -24,6 +24,18 @@ describe('clientOf', () => {
     expect(clientOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1')).toBe(
       'browser',
     )
+  })
+})
+
+describe('notFoundSource', () => {
+  it('keeps the user agent and the referring page, without its query', () => {
+    const h = new Headers({ 'user-agent': 'Mozilla/5.0 zgrab/0.x', referer: 'https://example.com/post/1?utm_source=x#top' })
+    expect(notFoundSource(h)).toEqual({ ua: 'Mozilla/5.0 zgrab/0.x', referer: 'example.com/post/1' })
+  })
+
+  it('leaves out what is missing or malformed', () => {
+    expect(notFoundSource(new Headers())).toEqual({})
+    expect(notFoundSource(new Headers({ referer: 'not a url' }))).toEqual({})
   })
 })
 
@@ -75,6 +87,20 @@ describe('instrument', () => {
       client: 'cli',
       error: 'D1 down',
     })
+  })
+
+  it('adds the source of a 404, and not of other responses', async () => {
+    const { pushed, ctx, settle } = harness()
+    const worker = instrument<{ GRAFANA_LOKI: string }>('listening', {
+      fetch: async (request) => new Response(null, { status: new URL(request.url).pathname === '/ok' ? 200 : 404 }),
+    })
+    const headers = { 'user-agent': 'curl/8', referer: 'https://cailinpitt.com/blog/x' }
+    await worker.fetch!(req('https://x.test/wp-login.php', { headers }), { GRAFANA_LOKI: creds }, ctx)
+    await worker.fetch!(req('https://x.test/ok', { headers }), { GRAFANA_LOKI: creds }, ctx)
+    await settle()
+    expect(pushed[0].line).toMatchObject({ route: '(not found)', path: '/wp-login.php', ua: 'curl/8', referer: 'cailinpitt.com/blog/x' })
+    expect(pushed[1].line).not.toHaveProperty('ua')
+    expect(pushed[1].line).not.toHaveProperty('referer')
   })
 
   it('skips CORS preflights and does nothing without credentials', async () => {

@@ -40,6 +40,7 @@ preflights are skipped.
 | `method`, `host` | |
 | `route` | The path with any segment containing a digit folded to `:id` (`/p/w/:id.json`). Every 404 is `(not found)` |
 | `path` | The raw path, only on 404s and 5xx |
+| `ua`, `referer` | Only on 404s: the user agent and the referring page (host and path, query dropped), each trimmed to 200 chars. They tell a scanner from a broken link |
 | `status`, `duration_ms` | |
 | `client` | `browser`, `cli` (curl, wget, …), `bot` or `none`, from the user agent |
 | `country` | Cloudflare's two-letter country code |
@@ -108,6 +109,8 @@ dashboard.
 - Any 5xx, failed cron run, or failed workflow.
 - Partial runs piling up (one Last.fm hiccup is normal; a steady stream isn't).
 - Covers/posters "still to mirror" not draining to 0.
+- Rows in "Broken links": a page (yours or someone else's) links to a Worker
+  path that doesn't exist. Scanner noise in "Paths that 404ed" is normal.
 - Rejected POSTs on your own endpoints (photos, reading `/ingest`, notes): a
   Shortcut or token broke.
 

@@ -103,6 +103,19 @@ export const clientOf = (ua: string | null): string => {
   return 'browser'
 }
 
+/** The user agent and referring page of a 404, trimmed; absent ones left out. */
+export function notFoundSource(headers: Headers): Fields {
+  const ua = headers.get('user-agent')
+  let referer: string | undefined
+  try {
+    const r = new URL(headers.get('referer') ?? '')
+    referer = (r.host + r.pathname).slice(0, 200)
+  } catch {
+    // No referer, or not a URL.
+  }
+  return { ...(ua && { ua: ua.slice(0, 200) }), ...(referer && { referer }) }
+}
+
 /**
  * Wrap a Worker's handlers so each request and each cron run reports one event.
  * `scheduled` returns its summary instead of logging it; a throw is an `error` run.
@@ -133,6 +146,9 @@ export function instrument<E>(worker: string, handler: Handler<E>): ExportedHand
             route,
             // The raw path only where it says something the route doesn't.
             ...((status === 404 || status >= 500) && { path: url.pathname.slice(0, 200) }),
+            // On a 404, who asked and from where: a scanner's user agent, or the
+            // page holding a broken link (query string dropped).
+            ...(status === 404 && notFoundSource(request.headers)),
             status,
             duration_ms: Date.now() - started,
             client: clientOf(request.headers.get('user-agent')),
