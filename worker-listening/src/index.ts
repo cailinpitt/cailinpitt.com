@@ -46,6 +46,7 @@ import {
   wakeEnrichment,
 } from './enrich'
 import { renderText, renderYear } from './text'
+import { errorText, instrument, noteError, type CronSummary } from '../../shared/telemetry'
 import { computeOnThisDay, listYears, type OnThisDay } from './year'
 import {
   computeHeatmap,
@@ -344,10 +345,13 @@ async function refreshHeatmap(env: Env): Promise<void> {
 // A live refresh is always one period; a backfill batch is several since the
 // backfill is finite (~356 periods total), so its KV cost is fixed regardless of
 // pace — BACKFILL_PER_TICK is sized against D1's per-invocation query ceiling.
-async function runPeriodWork(env: Env, now: number): Promise<void> {
+async function runPeriodWork(
+  env: Env,
+  now: number,
+): Promise<{ periods: number; backfill: boolean; stale: boolean } | null> {
   const [index, bounds] = await Promise.all([getPeriodIndex(env, now), archiveBounds(env)])
   const unit = await pickWork(env, index, bounds.firstDay, now)
-  if (!unit) return
+  if (!unit) return null
 
   let touchedYear = false
   for (const period of unit.periods) {
@@ -369,6 +373,7 @@ async function runPeriodWork(env: Env, now: number): Promise<void> {
   // Tell the all-time fold its inputs moved, once per tick regardless of how
   // many years the batch touched.
   if (touchedYear) await env.KV.put(YEARS_TOUCHED_KEY, String(now))
+  return { periods: unit.periods.length, backfill: unit.backfill, stale: Boolean(unit.stale) }
 }
 
 async function archiveBounds(env: Env): Promise<{ firstDay: string | null }> {
@@ -380,48 +385,65 @@ async function archiveBounds(env: Env): Promise<{ firstDay: string | null }> {
 
 // One cron tick: always ingest, then one unit of heavy work. Stats/heatmap
 // refreshes and a period compute take turns rather than stacking; stats/heatmap
-// go first since /listening and the homepage read them directly.
-async function tick(env: Env): Promise<void> {
+// go first since /listening and the homepage read them directly. Returns what
+// the tick did, for telemetry: `work` names the unit that ran.
+async function tick(env: Env): Promise<CronSummary> {
+  const warnings: string[] = []
+  let stored = 0
+  const warn = (stage: string, err: unknown) => {
+    console.log(JSON.stringify({ level: 'warn', stage, error: String(err) }))
+    warnings.push(`${stage}: ${errorText(err)}`)
+  }
+  const done = (work: string, extra: CronSummary = {}): CronSummary => ({
+    work,
+    stored,
+    ...extra,
+    ...(warnings.length && { warning: warnings.join('; ') }),
+  })
+
   // A Last.fm hiccup during ingest must not stop the D1-derived refreshes below.
   try {
     // A tick that stored a batch has spent its D1 budget on it; the rest waits a minute.
-    if (await ingest(env)) return
+    stored = await ingest(env)
+    if (stored) return done('ingest')
   } catch (err) {
-    console.log(JSON.stringify({ level: 'warn', stage: 'ingest', error: String(err) }))
+    warn('ingest', err)
   }
   const now = Math.floor(Date.now() / 1000)
 
   if (new Date(now * 1000).getUTCMinutes() % RECONCILE_EVERY === RECONCILE_MINUTE) {
     try {
-      if (await reconcile(env, now)) return
+      const reconciled = await reconcile(env, now)
+      if (reconciled) return done('reconcile', { reconciled })
     } catch (err) {
-      console.log(JSON.stringify({ level: 'warn', stage: 'reconcile', error: String(err) }))
+      warn('reconcile', err)
     }
   }
 
   const stats = await readJSON<StatsBlob>(env, KEY.stats)
   if (!stats || now - stats.computedAt >= HEAVY_INTERVAL) {
     await refreshStats(env)
-    return
+    return done('stats')
   }
 
   const heat = await readJSON<HeatmapBlob>(env, KEY.heatmap)
   if (!heat || now - heat.computedAt >= HEATMAP_INTERVAL) {
     await refreshHeatmap(env)
-    return
+    return done('heatmap')
   }
 
   // Enrichment runs before period work (genres/durations feed period blobs) and
   // only on some ticks.
   if (new Date(now * 1000).getUTCMinutes() % ENRICH_EVERY_MINUTES === 0) {
     try {
-      if (await runEnrichment(env, now)) return
+      if (await runEnrichment(env, now)) return done('enrich')
     } catch (err) {
-      console.log(JSON.stringify({ level: 'warn', stage: 'enrich', error: String(err) }))
+      warn('enrich', err)
     }
   }
 
-  await runPeriodWork(env, now)
+  const periods = await runPeriodWork(env, now)
+  return periods ? done('period', periods) : done('idle')
 }
 
 // A couple of Last.fm lookups, then republish the lookup blobs on a slow
@@ -718,10 +740,8 @@ async function cached(
   return withCors(fresh, cors)
 }
 
-export default {
-  async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(tick(env))
-  },
+export default instrument<Env>('listening', {
+  scheduled: (_controller, env) => tick(env),
 
   async fetch(request, env, ctx): Promise<Response> {
     const cors = corsHeaders(request, env)
@@ -940,7 +960,8 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       console.log(JSON.stringify({ level: 'error', route: url.pathname, error: String(err) }))
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})

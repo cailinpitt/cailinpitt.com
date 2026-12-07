@@ -22,6 +22,7 @@ import { sendPing } from './ping'
 import { commentPing } from './pingMessage'
 import { verifyTurnstile } from './turnstile'
 import { isPostPath, validate } from './validate'
+import { instrument, noteError } from '../../shared/telemetry'
 
 const EDGE_TTL = 30
 
@@ -249,7 +250,7 @@ async function upvote(
   return jsonNoStore({ ok: true, alreadyUpvoted: !added, count }, 200, cors)
 }
 
-export default {
+export default instrument<Env>('comments', {
   async fetch(request, env, ctx): Promise<Response> {
     const cors = corsHeaders(request, env)
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors })
@@ -314,9 +315,10 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       log({ level: 'error', route: url.pathname, error: String(err) })
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})
 
 export type { Comment }

@@ -117,7 +117,7 @@ npm run md                          # post sources → dist/<post path>.md
 Push to `main`:
 
 - The site builds and publishes to GitHub Pages (`deploy.yml`).
-- Every `worker-*/` that changed in the push is deployed by `deploy-workers.yml` — `wrangler deploy`
+- Every `worker-*/` that changed in the push (all of them if `shared/` did) is deployed by `deploy-workers.yml` — `wrangler deploy`
   only, no D1 schema. Force one (or all) from the Actions tab → "Deploy workers" → Run workflow.
 
 Manual fallback, from a `worker-*/` directory:
@@ -713,10 +713,11 @@ Worker secrets (`npx wrangler secret put`, per directory):
 | `worker-guestbook` | `TURNSTILE_SECRET`, `ADMIN_TOKEN`, `IP_SALT` |
 | `worker-comments` | `TURNSTILE_SECRET`, `ADMIN_TOKEN`, `IP_SALT` |
 | `worker-photos` | `INGEST_TOKEN`, `GITHUB_TOKEN` |
+| every `worker-*` | `GRAFANA_LOKI` (optional; telemetry, see [`docs/MONITORING.md`](docs/MONITORING.md)) |
 
 GitHub Actions secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`,
 `R2_ORIGINALS_BUCKET` (`ingest-photos.yml`, `note-og.yml`); `CLOUDFLARE_API_TOKEN`,
-`CLOUDFLARE_ACCOUNT_ID` (`deploy-workers.yml`).
+`CLOUDFLARE_ACCOUNT_ID` (`deploy-workers.yml`); `GRAFANA_LOKI` (`report.yml`, optional).
 
 Cloudflare secrets are write-only — `.env` is the only place a token can be read back from.
 

@@ -8,6 +8,7 @@
 import { sync } from './sync'
 import { FILM_PAGE, buildBundle, buildNow, fetchFilms, fetchFilmsOnDate } from './store'
 import { renderText } from './text'
+import { instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 /** Edge-cache lifetime. The underlying data changes daily at most. */
 const EDGE_TTL = 300
@@ -118,15 +119,11 @@ async function cached(
   return withCors(fresh, cors)
 }
 
-export default {
-  async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(
-      sync(env)
-        .then((result) => console.log(JSON.stringify({ level: 'info', sync: result })))
-        .catch((err) =>
-          console.log(JSON.stringify({ level: 'error', stage: 'sync', error: String(err) })),
-        ),
-    )
+export default instrument<Env>('watching', {
+  async scheduled(_controller, env): Promise<CronSummary> {
+    const result = await sync(env)
+    console.log(JSON.stringify({ level: 'info', sync: result }))
+    return { ...result }
   },
 
   async fetch(request, env, ctx): Promise<Response> {
@@ -224,7 +221,8 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       console.log(JSON.stringify({ level: 'error', route: url.pathname, error: String(err) }))
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})

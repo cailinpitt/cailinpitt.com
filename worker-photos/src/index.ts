@@ -6,6 +6,8 @@
 // Originals go to a private bucket, not the public images bucket — an original
 // carries full-precision EXIF (GPS etc.) the site never publishes.
 
+import { instrument } from '../../shared/telemetry'
+
 /** Constant-time compare, so /ingest's token can't be recovered by timing. */
 function secretEquals(a: string, b: string): boolean {
   if (a.length !== b.length) return false
@@ -231,7 +233,7 @@ async function dispatchBuild(env: Env): Promise<boolean> {
   }
 }
 
-export default {
+export default instrument<Env>('photos', {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
 
@@ -245,4 +247,4 @@ export default {
     // Anything else is a person, not the Shortcut.
     return Response.redirect(SITE_PHOTOS, 302)
   },
-} satisfies ExportedHandler<Env>
+})

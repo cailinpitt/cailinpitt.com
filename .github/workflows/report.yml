@@ -1,0 +1,84 @@
+name: Report run
+
+# Called as the last job of every other workflow: pushes one event describing
+# the run to Grafana Cloud Loki, {job="cailinpitt", kind="workflow"}, for the
+# "cailinpitt.com — health" dashboard (docs/MONITORING.md). Without the
+# GRAFANA_LOKI secret it does nothing, and it never fails the caller's run.
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: >-
+          Name to report under. Passed in rather than read from github.workflow,
+          which inside a called workflow is the *caller's* name — deploy.yml is
+          also called by ingest-photos.yml.
+        type: string
+        required: true
+      results:
+        description: The caller's `toJSON(needs)`; the run failed if any job did.
+        type: string
+        required: true
+      extra:
+        description: More fields for the event, as a JSON object.
+        type: string
+        default: '{}'
+    secrets:
+      GRAFANA_LOKI:
+        required: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    # No `permissions:` here on purpose. A called workflow can't be granted more
+    # than its caller, and deploy.yml is itself called with a fixed set; asking
+    # for `actions: read` would make that nested call invalid and break the
+    # deploy. The repo is public, so reading the run's start time works anyway;
+    # if it ever doesn't, duration_s is just null.
+    steps:
+      - env:
+          GRAFANA_LOKI: ${{ secrets.GRAFANA_LOKI }}
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ inputs.workflow }}
+          RESULTS: ${{ inputs.results }}
+          EXTRA: ${{ inputs.extra }}
+          TRIGGER: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          if [ -z "$GRAFANA_LOKI" ]; then echo 'GRAFANA_LOKI unset; not reporting'; exit 0; fi
+
+          # One word for the whole run, worst first. A skipped job (a matrix with
+          # nothing to do, an ingest with nothing pending) is not a failure.
+          outcome=$(jq -r '[.[].result] as $r
+            | if   ($r | index("failure"))   then "failure"
+              elif ($r | index("cancelled")) then "cancelled"
+              elif ($r | index("success"))   then "success"
+              else "skipped" end' <<<"$RESULTS")
+          jobs=$(jq -c 'with_entries(.value = .value.result)' <<<"$RESULTS")
+          # A caller's job output can be empty, which would make the JSON invalid.
+          extra=$(jq -c 'if type == "object" then . else {} end' <<<"$EXTRA" 2>/dev/null || echo '{}')
+
+          started=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_started_at 2>/dev/null || true)
+          duration=null
+          if [ -n "$started" ]; then duration=$(( $(date +%s) - $(date -d "$started" +%s) )); fi
+
+          now_ms=$(date +%s%3N)
+          line=$(jq -cn \
+            --argjson ts "$now_ms" --arg workflow "$WORKFLOW" --arg outcome "$outcome" \
+            --argjson jobs "$jobs" --arg trigger "$TRIGGER" --argjson duration_s "$duration" \
+            --arg run_url "https://github.com/$REPO/actions/runs/$RUN_ID" \
+            --argjson attempt "$RUN_ATTEMPT" --arg sha "${SHA:0:7}" --argjson extra "$extra" \
+            '{ts: $ts, workflow: $workflow, outcome: $outcome, jobs: $jobs, trigger: $trigger,
+              duration_s: $duration_s, run_url: $run_url, attempt: $attempt, sha: $sha} + $extra')
+          body=$(jq -cn --arg wf "$WORKFLOW" --arg ns "${now_ms}000000" --arg line "$line" \
+            '{streams: [{stream: {job: "cailinpitt", kind: "workflow", workflow: $wf}, values: [[$ns, $line]]}]}')
+
+          url=$(jq -r .lokiUrl <<<"$GRAFANA_LOKI"); user=$(jq -r .user <<<"$GRAFANA_LOKI")
+          key=$(jq -r .apiKey <<<"$GRAFANA_LOKI"); echo "::add-mask::$key"
+          echo "$line"
+          curl -sS --max-time 15 -o /dev/null -w 'Loki: HTTP %{http_code}\n' \
+            -u "$user:$key" -H 'Content-Type: application/json' \
+            --data-binary "$body" "${url%/}/loki/api/v1/push" || echo 'push failed'

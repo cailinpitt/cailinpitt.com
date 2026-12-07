@@ -15,6 +15,7 @@ import {
   fetchWindows,
 } from './store'
 import { renderText } from './text'
+import { errorText, instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 const EDGE_TTL = 300
 
@@ -121,23 +122,33 @@ async function cached(
   return withCors(fresh, cors)
 }
 
-export default {
-  async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(
-      sync(env)
-        .then((result) => console.log(JSON.stringify({ level: 'info', sync: result })))
-        .catch((err) =>
-          console.log(JSON.stringify({ level: 'error', stage: 'sync', error: String(err) })),
-        ),
-    )
-    ctx.waitUntil(
-      syncGasPrices(env)
-        .then((weeks) => weeks && console.log(JSON.stringify({ level: 'info', gasWeeks: weeks })))
-        .catch((err) =>
-          console.log(JSON.stringify({ level: 'error', stage: 'gas', error: String(err) })),
-        ),
-    )
-  },
+// The Strava sync and the gas-price refresh are independent: one failing
+// doesn't stop the other. A failed Strava sync fails the run; a failed gas
+// refresh only marks it partial.
+async function scheduledRun(env: Env): Promise<CronSummary> {
+  const [synced, gas] = await Promise.allSettled([sync(env), syncGasPrices(env)])
+  const summary: CronSummary = {}
+
+  if (synced.status === 'fulfilled') {
+    console.log(JSON.stringify({ level: 'info', sync: synced.value }))
+    Object.assign(summary, synced.value)
+  } else {
+    console.log(JSON.stringify({ level: 'error', stage: 'sync', error: String(synced.reason) }))
+    Object.assign(summary, { outcome: 'error', error: `sync: ${errorText(synced.reason)}` })
+  }
+
+  if (gas.status === 'fulfilled') {
+    if (gas.value) console.log(JSON.stringify({ level: 'info', gasWeeks: gas.value }))
+    summary.gas_weeks = gas.value
+  } else {
+    console.log(JSON.stringify({ level: 'error', stage: 'gas', error: String(gas.reason) }))
+    summary.warning = `gas: ${errorText(gas.reason)}`
+  }
+  return summary
+}
+
+export default instrument<Env>('moving', {
+  scheduled: (_controller, env) => scheduledRun(env),
 
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
@@ -295,7 +306,8 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       console.log(JSON.stringify({ level: 'error', route: url.pathname, error: String(err) }))
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})

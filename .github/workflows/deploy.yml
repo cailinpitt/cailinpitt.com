@@ -72,3 +72,14 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # Last: push this run's outcome to Grafana (report.yml, docs/MONITORING.md).
+  report:
+    needs: [build, deploy]
+    if: always()
+    uses: ./.github/workflows/report.yml
+    secrets:
+      GRAFANA_LOKI: ${{ secrets.GRAFANA_LOKI }}
+    with:
+      workflow: deploy
+      results: ${{ toJSON(needs) }}

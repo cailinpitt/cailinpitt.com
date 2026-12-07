@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       committed: ${{ steps.commit.outputs.committed }}
+      count: ${{ steps.fetch.outputs.count }}
     env:
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -103,3 +104,15 @@ jobs:
     secrets: inherit
     with:
       ref: main
+
+  # Last: push this run's outcome to Grafana (report.yml, docs/MONITORING.md).
+  report:
+    needs: [ingest, deploy]
+    if: always()
+    uses: ./.github/workflows/report.yml
+    secrets:
+      GRAFANA_LOKI: ${{ secrets.GRAFANA_LOKI }}
+    with:
+      workflow: ingest-photos
+      results: ${{ toJSON(needs) }}
+      extra: '{"photos": ${{ needs.ingest.outputs.count || 0 }}}'

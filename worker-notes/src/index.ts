@@ -24,6 +24,7 @@ import {
 import { scrapeLink } from './linkcard'
 import { renderNoteText, renderText, TEXT_ROWS } from './text'
 import { clean, MAX_LENGTH, validate, type LinkFields } from './validate'
+import { instrument, noteError } from '../../shared/telemetry'
 
 // Deliberately shorter than the settled-data endpoints elsewhere: the point of
 // this feature is that a note appears immediately, and 30s still collapses a
@@ -524,7 +525,7 @@ async function permalink(
   })
 }
 
-export default {
+export default instrument<Env>('notes', {
   async fetch(request, env, ctx): Promise<Response> {
     const cors = corsHeaders(request, env)
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors })
@@ -669,9 +670,10 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       log({ level: 'error', route: url.pathname, error: String(err) })
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})
 
 export type { Note }

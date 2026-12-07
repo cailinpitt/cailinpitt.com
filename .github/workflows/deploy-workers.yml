@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'worker-*/**'
+      - 'shared/**'
   workflow_dispatch:
     inputs:
       worker:
@@ -38,10 +39,18 @@ jobs:
 
           if [ "$EVENT" = "workflow_dispatch" ]; then
             selected="${INPUT:-$all}"
-          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            selected=$(git diff --name-only "${BEFORE}..${SHA}" | grep -oE '^worker-[^/]+' | sort -u || true)
           else
-            selected=$(git diff --name-only "${SHA}^..${SHA}" | grep -oE '^worker-[^/]+' | sort -u || true)
+            if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "${BEFORE}..${SHA}")
+            else
+              changed=$(git diff --name-only "${SHA}^..${SHA}")
+            fi
+            # shared/ is bundled into every Worker, so a change there ships them all.
+            if grep -q '^shared/' <<<"$changed"; then
+              selected="$all"
+            else
+              selected=$(grep -oE '^worker-[^/]+' <<<"$changed" | sort -u || true)
+            fi
           fi
 
           matrix=$(printf '%s\n' "$selected" | grep -v '^$' | jq -R . | jq -cs . || echo '[]')
@@ -74,3 +83,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # Last: push this run's outcome to Grafana (report.yml, docs/MONITORING.md).
+  report:
+    needs: [detect, deploy]
+    if: always()
+    uses: ./.github/workflows/report.yml
+    secrets:
+      GRAFANA_LOKI: ${{ secrets.GRAFANA_LOKI }}
+    with:
+      workflow: deploy-workers
+      results: ${{ toJSON(needs) }}
+      extra: '{"workers": ${{ needs.detect.outputs.matrix }}}'

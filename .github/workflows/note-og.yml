@@ -24,3 +24,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/generate-note-og.mjs --id "${{ github.event.client_payload.id }}"
+
+  # Last: push this run's outcome to Grafana (report.yml, docs/MONITORING.md).
+  report:
+    needs: [card]
+    if: always()
+    uses: ./.github/workflows/report.yml
+    secrets:
+      GRAFANA_LOKI: ${{ secrets.GRAFANA_LOKI }}
+    with:
+      workflow: note-og
+      results: ${{ toJSON(needs) }}
+      extra: '{"note": ${{ toJSON(github.event.client_payload.id) }}}'

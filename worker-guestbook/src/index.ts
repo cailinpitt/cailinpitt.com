@@ -25,6 +25,7 @@ import { entryPing } from './pingMessage'
 import { renderText, TEXT_ROWS } from './text'
 import { verifyTurnstile } from './turnstile'
 import { LIMITS, validate } from './validate'
+import { instrument, noteError } from '../../shared/telemetry'
 
 /** Edge-cache lifetime for the read endpoints. */
 const EDGE_TTL = 30
@@ -244,7 +245,7 @@ async function sign(
   return jsonNoStore({ ok: true, entry }, 201, cors)
 }
 
-export default {
+export default instrument<Env>('guestbook', {
   async fetch(request, env, ctx): Promise<Response> {
     const cors = corsHeaders(request, env)
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors })
@@ -322,9 +323,10 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       log({ level: 'error', route: url.pathname, error: String(err) })
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})
 
 export type { Entry }

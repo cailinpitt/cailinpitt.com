@@ -96,7 +96,7 @@ time.
 Push to `main`; GitHub Actions runs typecheck → test → build and publishes to Pages. A failing test
 stops the deploy.
 
-Each Worker deploys on its own when its `worker-*/` directory changes in a push (`deploy-workers.yml`,
+Each Worker deploys on its own when its `worker-*/` directory changes in a push, and all of them when `shared/` does (`deploy-workers.yml`,
 needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` secrets). `cd worker-listening && npm run deploy`
 is the manual fallback. D1 schema is never applied automatically.
 

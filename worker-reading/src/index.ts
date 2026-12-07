@@ -29,6 +29,7 @@ import {
 } from './store'
 import { syncBooks } from './sync'
 import { renderText } from './text'
+import { errorText, instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 /** Edge-cache lifetime. The underlying data changes daily, or when you save one. */
 const EDGE_TTL = 300
@@ -186,36 +187,52 @@ async function cached(
 // article re-enrichment run in parallel and share the ~50-subrequest budget.
 // The rot check runs after re-enrichment, which is usually a no-op, so the two
 // don't both spend their full budget at once. Independent — one failing
-// doesn't stop the others.
-async function hourly(env: Env): Promise<void> {
+// doesn't stop the others. Each part's result lands in the telemetry summary
+// under its own prefix; a failed part marks the run partial.
+async function hourly(env: Env): Promise<CronSummary> {
+  const summary: CronSummary = {}
+  const warnings: string[] = []
+
   const [sync, enrich] = await Promise.allSettled([
     syncBooks(env),
     reenrich(env).finally(async () => {
       try {
-        console.log(JSON.stringify({ level: 'info', rot: await checkRot(env) }))
+        const rot = await checkRot(env)
+        console.log(JSON.stringify({ level: 'info', rot }))
+        Object.assign(summary, prefixed('rot', rot))
       } catch (err) {
         console.log(JSON.stringify({ level: 'error', stage: 'rot', error: String(err) }))
+        warnings.push(`rot: ${errorText(err)}`)
       }
     }),
   ])
 
   if (sync.status === 'fulfilled') {
     console.log(JSON.stringify({ level: 'info', sync: sync.value }))
+    Object.assign(summary, prefixed('sync', sync.value))
   } else {
     console.log(JSON.stringify({ level: 'error', stage: 'sync', error: String(sync.reason) }))
+    warnings.push(`sync: ${errorText(sync.reason)}`)
   }
 
   if (enrich.status === 'fulfilled') {
     console.log(JSON.stringify({ level: 'info', enrich: enrich.value }))
+    Object.assign(summary, prefixed('enrich', enrich.value))
   } else {
     console.log(JSON.stringify({ level: 'error', stage: 'enrich', error: String(enrich.reason) }))
+    warnings.push(`enrich: ${errorText(enrich.reason)}`)
   }
+
+  if (warnings.length) summary.warning = warnings.join('; ')
+  return summary
 }
 
-export default {
-  async scheduled(_controller, env, ctx): Promise<void> {
-    ctx.waitUntil(hourly(env))
-  },
+/** `{books: 3}` → `{sync_books: 3}`, so the three parts' counts don't collide. */
+const prefixed = (prefix: string, result: object): CronSummary =>
+  Object.fromEntries(Object.entries(result).map(([k, v]) => [`${prefix}_${k}`, v]))
+
+export default instrument<Env>('reading', {
+  scheduled: (_controller, env) => hourly(env),
 
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
@@ -498,7 +515,8 @@ export default {
       return new Response('Not found', { status: 404, headers: cors })
     } catch (err) {
       console.log(JSON.stringify({ level: 'error', route: url.pathname, error: String(err) }))
+      noteError(request, err)
       return new Response('Internal error', { status: 500, headers: cors })
     }
   },
-} satisfies ExportedHandler<Env>
+})
