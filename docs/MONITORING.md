@@ -3,7 +3,8 @@
 The Workers and the GitHub workflows push one JSON event per request, cron run
 and workflow run to Grafana Cloud Loki. The "cailinpitt.com — health" dashboard
 (https://cailin.grafana.net/d/cailinpitt-health) is LogQL over those events;
-there's no exporter.
+there's no exporter. Its Visitors row reads Cloudflare Web Analytics instead
+(see below).
 
 ## Setup
 
@@ -69,6 +70,29 @@ Each workflow ends with a `report` job that calls `report.yml`. Fields:
 (`success`, `failure`, `cancelled`, `skipped`), `jobs` (per-job results),
 `trigger`, `duration_s`, `run_url`, `attempt`, `sha`, plus `workers`
 (deploy-workers), `photos` (ingest-photos) or `note` (note-og).
+
+## Visitors (Cloudflare Web Analytics)
+
+The site's page views come from the Cloudflare Web Analytics beacon in
+`index.html`; nothing of ours is added to the page. The dashboard reads them from
+Cloudflare's GraphQL API (`rumPageloadEventsAdaptiveGroups`,
+`rumWebVitalsEventsAdaptiveGroups`) through an Infinity datasource:
+
+- Grafana datasource **Cloudflare Web Analytics** (uid `fg6lb17wtnjlsb`, type
+  Infinity): Bearer token auth with `CLOUDFLARE_WEB_ANALYTICS_TOKEN` from `.env`,
+  allowed host `https://api.cloudflare.com`. Its "Save & test" health check
+  fails ("invalid url found in allowed hosts settings"); queries work regardless.
+- The token is a Cloudflare API token with only Account → Account Analytics →
+  Read.
+- Queries filter on the site tag `f5fbb840…` (in the generator), which is how
+  the API files the site. It's not the beacon token in `index.html`; both name
+  the same site.
+
+Limits: the data is sampled, excludes bots and visitors without JavaScript, one
+query can span at most 93 days, and Cloudflare keeps 6 months. A "visit" is an
+arrival from another site (or directly); "page views" counts every page after
+it, in-app navigation included. The site has no event tracking, so this shows
+where people go, not what they do on a page.
 
 ## Dashboard
 

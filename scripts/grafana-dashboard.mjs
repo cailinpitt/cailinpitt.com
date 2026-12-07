@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Builds the "cailinpitt.com — health" Grafana dashboard: LogQL over the events
-// the Workers and the GitHub workflows push to Loki (docs/MONITORING.md).
+// the Workers and the GitHub workflows push to Loki (docs/MONITORING.md), plus
+// a Visitors row read from Cloudflare Web Analytics' GraphQL API through the
+// "Cloudflare Web Analytics" Infinity datasource.
 //
 // Publish (needs a Grafana service-account token with the Editor role):
 //
@@ -23,6 +25,14 @@ const req = (filter = '') => `{job="cailinpitt", kind="request", ${W}} | json${f
 const cron = (filter = '') => `{job="cailinpitt", kind="cron", ${W}} | json${filter}`
 const cronOf = (worker, filter = '') => `{job="cailinpitt", kind="cron", worker="${worker}"} | json${filter}`
 const wf = (filter = '') => `{job="cailinpitt", kind="workflow"} | json${filter}`
+
+// Cloudflare Web Analytics (the beacon in index.html). Read through an Infinity
+// datasource that holds an API token with Account Analytics: Read; see
+// docs/MONITORING.md. The site tag is the one Web Analytics files the site
+// under, not the beacon token.
+const CF = { type: 'yesoreyeram-infinity-datasource', uid: 'fg6lb17wtnjlsb' }
+const CF_ACCOUNT = 'f9f90a7b41e03a20b21fe09a1a465eeb'
+const CF_SITE = 'f5fbb84094c044048d0cc3cb7414b665'
 
 const WORKERS = ['comments', 'guestbook', 'listening', 'moving', 'notes', 'photos', 'reading', 'watching']
 
@@ -194,6 +204,75 @@ const table = (title, list, { description, rename = {}, sortBy, hide = [], overr
   ],
 })
 
+// ---------------------------------------------------------------- Cloudflare Web Analytics
+
+/**
+ * One Web Analytics GraphQL query as an Infinity target. `node` is a
+ * rumPageloadEventsAdaptiveGroups / rumWebVitalsEventsAdaptiveGroups selection,
+ * aliased `rows`; `columns` are [selector, name, type]. Bots are left out and
+ * the range is the dashboard's (Cloudflare allows at most 93 days per query and
+ * keeps 6 months).
+ */
+const cfTarget = (dataset, selection, columns, { limit = 25, order = 'count_DESC', filter = '', ref = 'A' } = {}) => ({
+  refId: ref,
+  datasource: CF,
+  type: 'graphql',
+  source: 'url',
+  parser: 'backend',
+  format: 'table',
+  url: 'https://api.cloudflare.com/client/v4/graphql',
+  url_options: {
+    method: 'POST',
+    body_type: 'graphql',
+    body_content_type: 'application/json',
+    body_graphql_query: `{ viewer { accounts(filter: { accountTag: "${CF_ACCOUNT}" }) {
+  rows: ${dataset}(
+    limit: ${limit}
+    orderBy: [${order}]
+    filter: { siteTag: "${CF_SITE}", bot: 0, datetime_geq: "\${__from:date:iso}", datetime_leq: "\${__to:date:iso}"${filter} }
+  ) { ${selection} }
+} } }`,
+    body_graphql_variables: '{}',
+  },
+  root_selector: 'data.viewer.accounts[0].rows',
+  columns: columns.map(([selector, text, type = 'number']) => ({ selector, text, type })),
+})
+
+const pageloads = (selection, columns, opts) => cfTarget('rumPageloadEventsAdaptiveGroups', selection, columns, opts)
+
+/** Page views and visits grouped by one dimension, as a table. */
+const cfTable = (title, dim, name, { description, filter, limit, mappings = [] } = {}) => ({
+  type: 'table',
+  title,
+  description,
+  datasource: CF,
+  fieldConfig: { defaults: { custom: { align: 'auto' }, mappings }, overrides: [] },
+  options: { showHeader: true, cellHeight: 'sm', sortBy: [{ displayName: 'views', desc: true }] },
+  targets: [
+    pageloads(`count sum { visits } dimensions { ${dim} }`, [[`dimensions.${dim}`, name, 'string'], ['count', 'views'], ['sum.visits', 'visits']], {
+      filter,
+      limit,
+    }),
+  ],
+})
+
+/** Page views split by one dimension, as a donut. */
+const cfPie = (title, dim, { description } = {}) => ({
+  type: 'piechart',
+  title,
+  description,
+  datasource: CF,
+  fieldConfig: { defaults: { unit: 'none' }, overrides: [] },
+  options: {
+    pieType: 'donut',
+    legend: { displayMode: 'table', placement: 'right', values: ['value', 'percent'] },
+    reduceOptions: { calcs: ['lastNotNull'], fields: '/^views$/', values: true },
+  },
+  targets: [pageloads(`count dimensions { ${dim} }`, [[`dimensions.${dim}`, dim, 'string'], ['count', 'views']], { limit: 8 })],
+})
+
+const DIRECT = [{ type: 'value', options: { '': { text: '(direct / none)' } } }]
+
 const sumRange = (expr) => `sum(count_over_time(${expr} [$__range])) or vector(0)`
 
 // ---------------------------------------------------------------- Status
@@ -264,6 +343,114 @@ place(
 )
 
 // ---------------------------------------------------------------- Cron
+
+// ---------------------------------------------------------------- Visitors
+
+row('Visitors (Cloudflare Web Analytics)')
+
+const CF_NOTE = 'From Cloudflare Web Analytics (the beacon in index.html): sampled, bots excluded, and only people with JavaScript on. A query can span at most 93 days, and data is kept for 6 months.'
+
+place(
+  {
+    type: 'stat',
+    title: 'Page views and visits',
+    description: `${CF_NOTE} A visit is someone arriving from another site (or directly); a page view is every page they then see, in-app navigation included.`,
+    datasource: CF,
+    fieldConfig: { defaults: { color: { mode: 'fixed', fixedColor: 'text' }, unit: 'none', noValue: '0' }, overrides: [] },
+    options: { colorMode: 'none', graphMode: 'none', textMode: 'value_and_name', reduceOptions: { calcs: ['sum'], fields: '', values: false } },
+    targets: [pageloads('count sum { visits }', [['count', 'page views'], ['sum.visits', 'visits']], { limit: 1, order: 'count_DESC' })],
+  },
+  4,
+  8,
+)
+place(
+  {
+    type: 'timeseries',
+    title: 'Page views and visits per hour',
+    description: CF_NOTE,
+    datasource: CF,
+    fieldConfig: {
+      defaults: { unit: 'none', min: 0, custom: { drawStyle: 'bars', fillOpacity: 70, lineWidth: 1 } },
+      overrides: colors({ 'page views': 'blue', visits: 'green' }),
+    },
+    options: { legend: { displayMode: 'list', placement: 'bottom' }, tooltip: { mode: 'multi', sort: 'desc' } },
+    targets: [
+      pageloads('count sum { visits } dimensions { datetimeHour }', [['dimensions.datetimeHour', 'time', 'timestamp'], ['count', 'page views'], ['sum.visits', 'visits']], {
+        limit: 5000,
+        order: 'datetimeHour_ASC',
+      }),
+    ],
+  },
+  20,
+  8,
+)
+place(cfTable('Top pages', 'requestPath', 'page', { description: `${CF_NOTE} visits = people who landed on this page first.`, limit: 50 }), 10, 10)
+place(
+  cfTable('Referrers', 'refererHost', 'from', {
+    description: `${CF_NOTE} Where visitors came from, links within the site left out. (direct / none) is typed URLs, bookmarks, apps that strip the referrer.`,
+    filter: ', refererHost_neq: "cailinpitt.com"',
+    mappings: DIRECT,
+  }),
+  7,
+  10,
+)
+place(cfTable('Countries', 'countryName', 'country', { description: CF_NOTE }), 7, 10)
+place(cfPie('Devices', 'deviceType', { description: CF_NOTE }), 6, 8)
+place(cfPie('Browsers', 'userAgentBrowser', { description: CF_NOTE }), 6, 8)
+place(cfPie('Operating systems', 'userAgentOS', { description: CF_NOTE }), 6, 8)
+place(
+  {
+    type: 'stat',
+    title: 'Core Web Vitals (p75)',
+    description: `${CF_NOTE} 75th percentile across the site; Google's "good" is LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1, TTFB ≤ 0.8 s. Blank means too few measurements in range.`,
+    datasource: CF,
+    fieldConfig: {
+      defaults: {
+        unit: 'µs',
+        decimals: 0,
+        color: { mode: 'thresholds' },
+        thresholds: steps(['green'], ['orange', 2500000], ['red', 4000000]),
+        noValue: '—',
+        // Cloudflare reports -1 when it has no measurement.
+        mappings: [{ type: 'value', options: { '-1': { text: '—', color: 'text' } } }],
+      },
+      overrides: [
+        {
+          matcher: { id: 'byName', options: 'INP' },
+          properties: [{ id: 'thresholds', value: steps(['green'], ['orange', 200000], ['red', 500000]) }],
+        },
+        {
+          matcher: { id: 'byName', options: 'TTFB' },
+          properties: [{ id: 'thresholds', value: steps(['green'], ['orange', 800000], ['red', 1800000]) }],
+        },
+        {
+          matcher: { id: 'byName', options: 'CLS' },
+          properties: [
+            { id: 'unit', value: 'none' },
+            { id: 'decimals', value: 2 },
+            { id: 'thresholds', value: steps(['green'], ['orange', 0.1], ['red', 0.25]) },
+          ],
+        },
+      ],
+    },
+    options: { colorMode: 'value', graphMode: 'none', textMode: 'value_and_name', reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false } },
+    targets: [
+      cfTarget(
+        'rumWebVitalsEventsAdaptiveGroups',
+        'quantiles { largestContentfulPaintP75 interactionToNextPaintP75 cumulativeLayoutShiftP75 timeToFirstByteP75 }',
+        [
+          ['quantiles.largestContentfulPaintP75', 'LCP'],
+          ['quantiles.interactionToNextPaintP75', 'INP'],
+          ['quantiles.cumulativeLayoutShiftP75', 'CLS'],
+          ['quantiles.timeToFirstByteP75', 'TTFB'],
+        ],
+        { limit: 1 },
+      ),
+    ],
+  },
+  6,
+  8,
+)
 
 row('Scheduled jobs')
 
