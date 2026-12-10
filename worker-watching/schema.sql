@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS films (
   id            TEXT    PRIMARY KEY,  -- <slug>|<watched_date>
   guid          TEXT,                 -- whatever the feed last called it
   title         TEXT    NOT NULL,
+  -- The film's release year. Named `year`, which collides with the
+  -- `substr(watched_date, 1, 4) AS year` alias in recomputeStats(): a bare
+  -- `GROUP BY year` resolves to THIS column, not the alias. Always group by the
+  -- expression, never the alias (see sync.ts).
   year          INTEGER,
   slug          TEXT,                 -- letterboxd film slug; the page links to
                                       -- letterboxd.com/film/<slug>, the public

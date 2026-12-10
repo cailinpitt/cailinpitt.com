@@ -215,10 +215,15 @@ async function recomputeStats(db: D1Database): Promise<void> {
       .first<{ films: number; rewatches: number; rated: number; rating_sum: number }>(),
     db
       .prepare(
+        // GROUP BY the expression, not the `year` alias: films has a `year`
+        // column (the release year), and SQLite resolves a bare `GROUP BY year`
+        // to that column, not the alias — which would bucket by release year and
+        // let several groups collide on the same watched-year key (last write
+        // wins), corrupting by_year. See the note in schema.sql on films.year.
         `SELECT substr(watched_date, 1, 4) AS year,
                 COUNT(*) AS films,
                 COALESCE(SUM(rewatch), 0) AS rewatches
-         FROM films GROUP BY year`,
+         FROM films GROUP BY substr(watched_date, 1, 4)`,
       )
       .all<{ year: string; films: number; rewatches: number }>(),
   ])
