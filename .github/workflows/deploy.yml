@@ -59,9 +59,14 @@ jobs:
       - run: npm run build
         env:
           VITE_CARTO_API_KEY: ${{ secrets.VITE_CARTO_API_KEY }}
+      # Vite's build manifest is the only dotfolder we don't want public.
+      - run: rm -rf dist/.vite
+      # Hidden files must be included or /.well-known/ (security.txt, atproto)
+      # is silently dropped from the deploy: the action excludes dotfiles by default.
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+          include-hidden-files: true
 
   deploy:
     needs: build
