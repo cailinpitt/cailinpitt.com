@@ -8,10 +8,16 @@ on:
   repository_dispatch:
     types: [note-published]
 
+# Least privilege: the job only reads the repo; R2 access is by its own keys.
+permissions:
+  contents: read
+
 jobs:
   card:
     runs-on: ubuntu-latest
     env:
+      # Via env, never spliced into the script: the dispatch payload is input.
+      NOTE_ID: ${{ github.event.client_payload.id }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -23,7 +29,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/generate-note-og.mjs --id "${{ github.event.client_payload.id }}"
+      - run: node scripts/generate-note-og.mjs --id "$NOTE_ID"
 
   # Last: push this run's outcome to Grafana (report.yml, docs/MONITORING.md).
   report:

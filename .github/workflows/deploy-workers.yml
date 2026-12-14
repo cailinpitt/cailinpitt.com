@@ -14,6 +14,9 @@ on:
         required: false
         default: ''
 
+permissions:
+  contents: read
+
 concurrency:
   group: deploy-workers
   cancel-in-progress: false
