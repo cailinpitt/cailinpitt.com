@@ -1,4 +1,4 @@
-// Merges the site's 8 activity streams (5 Workers + static content) into one day-per-row
+// Merges the site's 9 activity streams (6 Workers + static content) into one day-per-row
 // timeline, keyed on YYYY-MM-DD. Scrobbles are the one stream with a real cursor, so their
 // loaded window sets the floor; paging pulls more listening days and tops the rest up to
 // match. Each stream keeps its own page's day-bucketing (see datetime.ts) rather than
@@ -13,6 +13,7 @@ import type { Activity } from './moving'
 import type { Note } from './notes'
 import type { CompactDay } from './listening'
 import type { Concert } from './concerts'
+import type { ChessDay } from './chess'
 import { wrappedDate } from './listeningYears'
 
 /** The post fields the timeline reads. PostSummary satisfies it, and so does the compiled-in virtual:site-index the homepage preview feeds. */
@@ -38,6 +39,8 @@ export interface TimelineDay {
   photos: TimelinePhoto[]
   notes: Note[]
   concerts: Concert[]
+  /** At most one, the Worker's rollup of the day. */
+  chess: ChessDay[]
   /** Years whose Wrapped went up this day (Dec 1) — at most one, but a list like the rest. */
   wrapped: number[]
 }
@@ -61,6 +64,7 @@ export interface TimelineSources {
   photos: readonly TimelinePhoto[]
   notes: Note[]
   concerts: Concert[]
+  chess?: ChessDay[]
   /** Wrapped years to mark on their release day; see wrappedReleaseYears(). */
   wrapped?: readonly number[]
   /** Oldest day to include; older streams are only partly loaded so a row would understate what happened. Null once listening is exhausted. */
@@ -84,6 +88,7 @@ export function buildTimeline({
   notes,
   concerts,
   wrapped = [],
+  chess = [],
   floor,
 }: TimelineSources): TimelineDay[] {
   const byDate = new Map<string, TimelineDay>()
@@ -107,6 +112,7 @@ export function buildTimeline({
         photos: [],
         notes: [],
         concerts: [],
+        chess: [],
         wrapped: [],
       }
       byDate.set(date, entry)
@@ -145,6 +151,8 @@ export function buildTimeline({
   for (const note of notes) dayFor(dayKey(note.createdAt))?.notes.push(note)
 
   for (const concert of concerts) dayFor(concert.date)?.concerts.push(concert)
+  // Already a Central-time date the Worker chose.
+  for (const day of chess) dayFor(day.date)?.chess.push(day)
   for (const year of wrapped) dayFor(wrappedDate(year))?.wrapped.push(year)
 
   return [...byDate.values()]
@@ -162,6 +170,7 @@ export function buildTimeline({
         day.photos.length > 0 ||
         day.notes.length > 0 ||
         day.concerts.length > 0 ||
+        day.chess.length > 0 ||
         day.wrapped.length > 0,
     )
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))

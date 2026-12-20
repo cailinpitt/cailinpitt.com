@@ -593,7 +593,7 @@ coordinate collapse into one pin; each popup links to the photo's page.
 ## Timeline
 
 `/timeline` is one row per day merging every stream: scrobbles, saved articles, saved links, books
-started/finished, films watched, concerts seen, rides and lifts, published posts, notes, photos
+started/finished, films watched, chess games, concerts seen, rides and lifts, published posts, notes, photos
 taken. Nothing new is stored — it fetches `/timeline.json` plus the same `/reading.json`,
 `/watching.json`, and `/moving.json` bundles the other pages read, and merges them against
 build-time posts, photos, and concerts (`src/lib/timeline.ts`). Articles get a � row, links a
@@ -615,6 +615,10 @@ build-time posts, photos, and concerts (`src/lib/timeline.ts`). Articles get a �
 - **Concerts are not fetched** — they come from build-time static data (`src/lib/concerts.json`)
   alongside posts and photos. The full archive loads at once, so there's no cursor; the same `floor`
   filter as posts/photos applies but never has more to top up.
+- **Chess is a per-day rollup** from [`worker-chess`](../worker-chess/README.md): games, W/L/D, and
+  the rating after the day's last rated game, one row per time class. The change shown is against the
+  last rated game on any earlier day. Days are US Central, decided when the game is stored. There is
+  no `/chess` page and no link out to the account.
 - **Activities sit on their stored local date**, the one the Worker took from the API, so like films
   they need no bucketing.
 - **One stream failing costs that stream and nothing else.** This is the only page that reads every
@@ -630,7 +634,7 @@ build-time posts, photos, and concerts (`src/lib/timeline.ts`). Articles get a �
   US Central days while articles and links bucket in the viewer's zone, so the two disagree at the
   margins far from Central. See the note in `src/lib/datetime.ts`.
 - **Each stream gets a left-border accent** (`data-stream` on `.timeline-event`, `--stream-*` tokens
-  in `global.css`). All eight are tints of `--accent` mixed toward `--fg`, not new hues.
+  in `global.css`). All nine are tints of `--accent` mixed toward `--fg`, not new hues.
 - **"On this day"** surfaces days already loaded that share today's month and day across past years,
   above the main list (`onThisDay()` in `src/lib/timeline.ts`). It never fetches anything of its own
   — it's a filter over what "load older days" has already pulled in, so a fresh visit with little
@@ -963,12 +967,13 @@ way and is unchanged.
 Push to `main` → `.github/workflows/deploy.yml` builds and publishes to GitHub Pages. Repo settings
 need **Settings → Pages → Source = GitHub Actions**; the custom domain comes from `public/CNAME`.
 
-The eight Workers deploy **separately** — a push to `main` never touches them:
+The nine Workers deploy **separately** — a push to `main` never touches them:
 
 ```sh
 cd worker-listening && npm run deploy  # listening.cailinpitt.com
 cd worker-reading && npm run deploy    # reading.cailinpitt.com
 cd worker-watching && npm run deploy   # watching.cailinpitt.com
+cd worker-chess && npm run deploy      # chess.cailinpitt.com
 cd worker-moving && npm run deploy     # moving.cailinpitt.com
 cd worker-guestbook && npm run deploy  # guestbook.cailinpitt.com
 cd worker-photos && npm run deploy     # photos.cailinpitt.com

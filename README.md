@@ -28,6 +28,7 @@ separately from the site.
 - **worker-listening** (`listening.cailinpitt.com`) — pulls my Last.fm scrobbles into D1 on a cron and keeps precomputed aggregates in KV. Backs `/listening` and the yearly wrapped pages.
 - **worker-reading** (`reading.cailinpitt.com`) — my books from [Hardcover](https://hardcover.app) once a day, plus articles and links I save from my phone. Cover and card art mirrors to R2.
 - **worker-watching** (`watching.cailinpitt.com`) — films from my Letterboxd RSS diary.
+- **worker-chess** (`chess.cailinpitt.com`) — my Chess.com games, rolled up per day for the timeline.
 - **worker-moving** (`moving.cailinpitt.com`) — bike rides and lifts, pulled from Strava.
 - **worker-notes** (`notes.cailinpitt.com`) — microblog. Notes live only in D1.
 - **worker-guestbook** (`guestbook.cailinpitt.com`) — the only endpoint that takes public writes. Honeypot, Turnstile, and rate limits.
@@ -62,7 +63,7 @@ src/
 content/        blog posts and the single-file pages
 scripts/        build generators, plus every sync / backfill / moderation CLI
 tests/          vitest — pure functions and build invariants, no network
-worker-*/       the eight Workers, each self-contained
+worker-*/       the nine Workers, each self-contained
 public/         copied into the build (CNAME, web manifest, favicons)
 ```
 

@@ -469,6 +469,17 @@ npx wrangler d1 execute cailinpitt-reading --remote \
 curl reading.cailinpitt.com            # terminal view; ?T for no color
 ```
 
+## Chess
+
+```bash
+npm run chess:backfill   # every Chess.com month → scripts/chess-backfill.sql
+cd worker-chess && npx wrangler d1 execute cailinpitt-chess \
+  --remote --file=../scripts/chess-backfill.sql
+```
+
+The Worker's cron keeps the current month up to date. Setup is in
+[worker-chess/README.md](worker-chess/README.md#setup).
+
 ## Watching
 
 ```bash
@@ -728,6 +739,7 @@ Cloudflare secrets are write-only — `.env` is the only place a token can be re
 | `VITE_LISTENING_API` | `https://listening.cailinpitt.com` |
 | `VITE_READING_API` | `https://reading.cailinpitt.com` |
 | `VITE_WATCHING_API` | `https://watching.cailinpitt.com` |
+| `VITE_CHESS_API` | `https://chess.cailinpitt.com` |
 | `VITE_MOVING_API` | `https://moving.cailinpitt.com` |
 | `VITE_GUESTBOOK_API` | `https://guestbook.cailinpitt.com` |
 | `VITE_COMMENTS_API` | `https://comments.cailinpitt.com` |

@@ -46,12 +46,13 @@ preflights are skipped.
 | `country` | Cloudflare's two-letter country code |
 | `error` | On a 5xx: the error the handler caught (`noteError`) or threw |
 
-### `kind="cron"` (listening, moving, reading, watching)
+### `kind="cron"` (chess, listening, moving, reading, watching)
 
 One per scheduled run. `outcome` is `ok`, `partial` (a part failed; see
 `warning`) or `error` (see `error`), plus `cron`, `duration_ms`, and what the
 run did:
 
+- **chess** (hourly): `seen` (games in archives that changed) and `added`.
 - **listening** (every minute): `work` (`ingest`, `reconcile`, `stats`,
   `heatmap`, `enrich`, `period`, `idle`), `stored` (scrobbles), `reconciled`,
   and for `period`: `periods`, `backfill`, `stale`.

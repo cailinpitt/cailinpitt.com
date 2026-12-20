@@ -19,6 +19,7 @@ const base: TimelineDay = {
   photos: [],
   notes: [],
   concerts: [],
+  chess: [],
   wrapped: [],
 }
 

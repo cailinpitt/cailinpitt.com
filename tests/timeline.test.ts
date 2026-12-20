@@ -34,6 +34,7 @@ const day = (date: string): TimelineDay => ({
   photos: [],
   notes: [],
   concerts: [],
+  chess: [],
   wrapped: [],
 })
 

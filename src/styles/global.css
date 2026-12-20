@@ -48,6 +48,7 @@
   --stream-listening: color-mix(in srgb, var(--accent) 55%, var(--fg) 45%);
   --stream-watching: color-mix(in srgb, var(--accent) 40%, var(--fg) 60%);
   --stream-concerts: color-mix(in srgb, var(--accent) 32%, var(--fg) 68%);
+  --stream-chess: color-mix(in srgb, var(--accent) 62%, var(--fg) 38%);
   --stream-reading: color-mix(in srgb, var(--accent) 25%, var(--fg) 75%);
   --stream-photos: color-mix(in srgb, var(--accent) 10%, var(--fg) 90%);
 }
@@ -647,6 +648,9 @@ h3 {
 }
 .home-timeline-events li[data-stream='moving'] {
   --stream-color: var(--stream-moving);
+}
+.home-timeline-events li[data-stream='chess'] {
+  --stream-color: var(--stream-chess);
 }
 .home-timeline-events li[data-stream='writing'] {
   --stream-color: var(--stream-writing);
@@ -3538,6 +3542,9 @@ a.concert-link:hover .concert-title {
 }
 .timeline-event[data-stream='moving'] {
   border-left-color: var(--stream-moving);
+}
+.timeline-event[data-stream='chess'] {
+  border-left-color: var(--stream-chess);
 }
 .timeline-event[data-stream='writing'] {
   border-left-color: var(--stream-writing);

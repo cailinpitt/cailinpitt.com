@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cailinpitt-chess",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-30",
+
+  // Read API on a subdomain of the (Cloudflare-managed) zone, like the other
+  // workers. Auto-provisions the DNS record + cert.
+  "routes": [{ "pattern": "chess.cailinpitt.com", "custom_domain": true }],
+
+  // Hourly. A run where Chess.com answers 304 does no parsing and no game writes.
+  "triggers": { "crons": ["0 * * * *"] },
+
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+
+  "vars": {
+    // Comma-separated origins allowed to read the API (CORS). Any localhost
+    // port is additionally allowed in code. The first entry is the fallback.
+    "ALLOWED_ORIGIN": "https://cailinpitt.com",
+    // Chess.com member whose public game archives are pulled.
+    "CHESS_USER": "ticketmasterceo"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cailinpitt-chess",
+      "database_id": "bca2aa69-740f-4d0b-8eef-6aa8364c8a92"
+    }
+  ]
+}

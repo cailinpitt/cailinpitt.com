@@ -43,6 +43,15 @@ import {
   type Activity,
 } from '../lib/moving'
 import { fetchNotes, fetchNotesOnDate, fetchOlderNotes, notePath, type Note } from '../lib/notes'
+import {
+  fetchChess,
+  fetchChessOnDate,
+  fetchOlderChess,
+  gamesLabel,
+  ratingLabel,
+  recordLabel,
+  type ChessDay,
+} from '../lib/chess'
 import { resolveContext, type ContextSources } from '../lib/notesContext'
 import { LinkCard } from '../components/LinkCard'
 import { NoteText } from '../components/NoteText'
@@ -125,6 +134,11 @@ async function topUp<T>(
 const bookDate = (book: Book) => book.finishedAt?.slice(0, 10) ?? book.startedAt?.slice(0, 10) ?? null
 const filmDate = (film: Film) => film.watchedDate.slice(0, 10)
 const activityDate = (activity: Activity) => activity.startDate
+const chessDate = (day: ChessDay) => day.date
+const loadChess = async (cursor: string, signal: AbortSignal) => {
+  const page = await fetchOlderChess(cursor, signal)
+  return { items: page.days, nextCursor: page.nextCursor }
+}
 
 function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[]) {
   const [days, setDays] = useState<CompactDay[]>([])
@@ -135,6 +149,8 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
   const [activities, setActivities] = useState<Activity[]>([])
   const [notes, setNotes] = useState<Note[]>([])
   const [noteCursor, setNoteCursor] = useState<string | null>(null)
+  const [chess, setChess] = useState<ChessDay[]>([])
+  const [chessCursor, setChessCursor] = useState<string | null>(null)
   const [before, setBefore] = useState<number | null>(null)
   const [articleCursor, setArticleCursor] = useState<string | null>(null)
   const [linkCursor, setLinkCursor] = useState<string | null>(null)
@@ -160,7 +176,8 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
       fetchWatching(controller.signal),
       fetchMoving(controller.signal),
       fetchNotes(controller.signal),
-    ]).then(async ([listening, reading, watching, moving, notes]) => {
+      fetchChess(controller.signal),
+    ]).then(async ([listening, reading, watching, moving, notes, chessResult]) => {
       if (controller.signal.aborted) return
 
       // Listening's first page (14 days) is deeper than the other streams'
@@ -265,9 +282,22 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
         setNoteCursor(toppedNotes.cursor)
       }
 
+      if (chessResult.status === 'fulfilled') {
+        const toppedChess = await topUp(
+          chessResult.value.days,
+          chessResult.value.nextCursor,
+          initialFloor,
+          chessDate,
+          loadChess,
+          controller.signal,
+        )
+        setChess(toppedChess.items)
+        setChessCursor(toppedChess.cursor)
+      }
+
       if (controller.signal.aborted) return
 
-      const streams = [listening, reading, watching, moving, notes]
+      const streams = [listening, reading, watching, moving, notes, chessResult]
       // Error only when every stream failed (no network/outage/blocker) —
       // anything less, there's still something to show.
       setError(streams.every((result) => result.status === 'rejected'))
@@ -292,7 +322,7 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
       const nextFloor =
         older.nextBefore != null && nextDays.length ? nextDays[nextDays.length - 1].date : null
 
-      const [nextArticles, nextLinks, nextBooks, nextFilms, nextActivities, nextNotes] =
+      const [nextArticles, nextLinks, nextBooks, nextFilms, nextActivities, nextNotes, nextChess] =
         await Promise.all([
         topUp(
           articles,
@@ -363,6 +393,7 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
           },
           controller.signal,
         ),
+        topUp(chess, chessCursor, nextFloor, chessDate, loadChess, controller.signal),
       ])
 
       setDays(nextDays)
@@ -379,6 +410,8 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
       setActivityCursor(nextActivities.cursor)
       setNotes(nextNotes.items)
       setNoteCursor(nextNotes.cursor)
+      setChess(nextChess.items)
+      setChessCursor(nextChess.cursor)
     } catch (err) {
       // Stop offering the button rather than looping on a broken endpoint.
       if ((err as Error)?.name !== 'AbortError') setBefore(null)
@@ -393,6 +426,8 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
     before,
     bookCursor,
     books,
+    chess,
+    chessCursor,
     days,
     filmCursor,
     films,
@@ -417,10 +452,11 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
         photos,
         notes,
         concerts,
+        chess,
         wrapped: wrappedReleaseYears(keyForOffset(0)),
         floor,
       }),
-    [activities, articles, books, concerts, days, films, floor, links, notes, photos, posts],
+    [activities, articles, books, chess, concerts, days, films, floor, links, notes, photos, posts],
   )
 
   return { timeline, ready, error, loading, hasMore: before != null, loadMore }
@@ -495,7 +531,8 @@ function useTimelineDay(date: string): DayFetchState {
       fetchFilmsOnDate(date, controller.signal),
       fetchActivitiesOnDate(date, controller.signal),
       fetchNotesOnDate(from, to, controller.signal),
-    ]).then(([staticRes, listening, articles, links, books, films, activities, notes]) => {
+      fetchChessOnDate(date, controller.signal),
+    ]).then(([staticRes, listening, articles, links, books, films, activities, notes, chess]) => {
       if (controller.signal.aborted) return
 
       const posts = staticRes.status === 'fulfilled' ? staticRes.value.posts : []
@@ -504,7 +541,7 @@ function useTimelineDay(date: string): DayFetchState {
 
       // Error only when every day-scoped stream failed; a lost static-content fetch just
       // means posts/photos/concerts read empty for the day, not a page-wide failure.
-      const results = [listening, articles, links, books, films, activities, notes]
+      const results = [listening, articles, links, books, films, activities, notes, chess]
       if (results.every((r) => r.status === 'rejected')) {
         setState({ ...EMPTY_STATE, ready: true, error: true })
         return
@@ -522,6 +559,7 @@ function useTimelineDay(date: string): DayFetchState {
         photos: datedPhotos(photos).filter((p) => p.date.slice(0, 10) === date),
         notes: notes.status === 'fulfilled' ? notes.value : [],
         concerts: concerts.filter((c) => c.date === date),
+        chess: chess.status === 'fulfilled' ? chess.value : [],
         wrapped: wrappedReleaseYears(keyForOffset(0)).filter((y) => wrappedDate(y) === date),
         floor: null,
       })
@@ -581,7 +619,7 @@ function TimelineDayView({ date }: { date: string }) {
     <div className="timeline">
       <Seo
         title={label}
-        description={`What Cailin Pitt listened to, read, watched, saw, moved, wrote, noted, and photographed on ${label}.`}
+        description={`What Cailin Pitt listened to, read, watched, saw, moved, played, wrote, noted, and photographed on ${label}.`}
         path={timelineDayPath(date)}
         image={TIMELINE_OG_CARD}
       />
@@ -674,13 +712,13 @@ function TimelineFeed({ posts, photos, concerts }: TimelineData) {
     <div className="timeline">
       <Seo
         title="Timeline"
-        description="Everything Cailin Pitt listened to, read, watched, saw, moved, wrote, noted, and photographed, day by day."
+        description="Everything Cailin Pitt listened to, read, watched, saw, moved, played, wrote, noted, and photographed, day by day."
         path="/timeline"
         jsonLd={pageSchema({
           path: '/timeline',
           title: 'Timeline',
           description:
-            'Everything Cailin Pitt listened to, read, watched, saw, moved, wrote, noted, and photographed, day by day.',
+            'Everything Cailin Pitt listened to, read, watched, saw, moved, played, wrote, noted, and photographed, day by day.',
           type: 'CollectionPage',
         })}
       />
@@ -912,6 +950,27 @@ function TimelineRow({ day, context }: { day: TimelineDay; context?: ContextSour
             </span>
           </li>
         ))}
+
+        {day.chess.flatMap(({ kinds }) =>
+          kinds.map((k) => {
+            const rating = ratingLabel(k)
+            return (
+              <li className="timeline-event" data-stream="chess" key={`chess:${k.kind}`}>
+                <span className="timeline-icon" aria-hidden="true">
+                  ♟️
+                </span>
+                <span>
+                  <span className="timeline-label">Played</span> {gamesLabel(k.games, k.kind)}
+                  <span className="timeline-detail">
+                    {' '}
+                    · {recordLabel(k)}
+                    {rating && ` · rating ${rating}`}
+                  </span>
+                </span>
+              </li>
+            )
+          }),
+        )}
 
         {day.posts.map((post) => (
           <li className="timeline-event" data-stream="writing" key={post.path}>

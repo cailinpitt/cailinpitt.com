@@ -34,7 +34,7 @@ const CF = { type: 'yesoreyeram-infinity-datasource', uid: 'fg6lb17wtnjlsb' }
 const CF_ACCOUNT = 'f9f90a7b41e03a20b21fe09a1a465eeb'
 const CF_SITE = 'f5fbb84094c044048d0cc3cb7414b665'
 
-const WORKERS = ['comments', 'guestbook', 'listening', 'moving', 'notes', 'photos', 'reading', 'watching']
+const WORKERS = ['chess', 'comments', 'guestbook', 'listening', 'moving', 'notes', 'photos', 'reading', 'watching']
 
 // ---------------------------------------------------------------- layout
 
@@ -466,6 +466,7 @@ place(
   multiStat(
     'Last successful run',
     [
+      [`max(max_over_time(${cronOf('chess', ' | outcome != "error"')} | unwrap ts [3d]))`, 'chess (hourly)'],
       [`max(max_over_time(${cronOf('listening', ' | outcome != "error"')} | unwrap ts [1d]))`, 'listening (every min)'],
       [`max(max_over_time(${cronOf('moving', ' | outcome != "error"')} | unwrap ts [1d]))`, 'moving (every 10 min)'],
       [`max(max_over_time(${cronOf('reading', ' | outcome != "error"')} | unwrap ts [3d]))`, 'reading (hourly)'],
@@ -484,7 +485,7 @@ place(
   series(
     'Cron runs by outcome',
     [[`sum by (outcome) (count_over_time(${cron()} [$__interval]))`, '{{outcome}}']],
-    { bars: true, overrides: OUTCOME_COLORS, description: 'Listening runs every minute, moving every 10, reading and watching hourly.' },
+    { bars: true, overrides: OUTCOME_COLORS, description: 'Listening runs every minute, moving every 10, reading, watching and chess hourly.' },
   ),
   9,
   8,

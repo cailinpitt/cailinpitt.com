@@ -19,7 +19,7 @@ Every blog post is also published to my Bluesky account as a [standard.site](htt
 
 ## Moving parts
 
-Seven [Cloudflare Workers](https://www.cloudflare.com/products/workers/) do the things a static site can't:
+Eight [Cloudflare Workers](https://www.cloudflare.com/products/workers/) do the things a static site can't:
 
 - **Listening** pulls my scrobbles from Last.fm into a [D1](https://www.cloudflare.com/products/d1/) archive on a cron. It keeps precomputed aggregates in [KV](https://www.cloudflare.com/products/kv/), so loading a page means reading a few small blobs instead of scanning the entire archive.
 - **Reading** pulls my books from [Hardcover](https://hardcover.app) once a day. It also takes articles I save from my phone and laptop — I send a URL to an authenticated endpoint and the Worker goes and grabs the title and cover art itself. No KV on this one, since books and articles get written way less often than my music does.
@@ -28,6 +28,7 @@ Seven [Cloudflare Workers](https://www.cloudflare.com/products/workers/) do the 
 - **Guestbook** is the only one that accepts writes from anyone but me. Entries publish instantly, behind a honeypot field, a [Turnstile](https://www.cloudflare.com/products/turnstile/) challenge, and rate limits; I delete anything unwelcome afterwards from the command line.
 - **Comments** is the same design as Guestbook, scoped to one blog post instead of the whole site.
 - **Photos** takes photographs straight off my phone through an iOS Shortcut and kicks off a build. A couple of minutes later the photo is on the site with a page of its own.
+- **Chess** reads my games from [Chess.com](https://www.chess.com)'s public API once an hour, for the daily count and rating on the [timeline](/timeline).
 
 The first five are what [listening](/listening), [reading](/reading), [watching](/watching), [moving](/moving), [timeline](/timeline), [guestbook](/guestbook), and the [homepage](/) are built on. Each serves a cached JSON bundle the page fetches in the browser. They also render themselves as text if you aren't visiting from a browser:
 

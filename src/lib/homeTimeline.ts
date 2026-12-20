@@ -11,6 +11,7 @@ import {
   summary as activitySummary,
 } from './moving'
 import { fetchNotes, fetchNotesOnDate } from './notes'
+import { chessSummary, fetchChess, fetchChessOnDate } from './chess'
 import type { Concert } from './concerts'
 import { wrappedDate, wrappedReleaseYears } from './listeningYears'
 
@@ -43,7 +44,7 @@ export interface HomeTimelineState {
 
 /** One line of a day's row in the preview. `stream` matches /timeline's data-stream values so the colour accents line up. */
 export interface DayEvent {
-  stream: 'listening' | 'reading' | 'watching' | 'concerts' | 'moving' | 'writing' | 'notes' | 'photos'
+  stream: 'listening' | 'reading' | 'watching' | 'concerts' | 'moving' | 'chess' | 'writing' | 'notes' | 'photos'
   icon: string
   label: string
 }
@@ -81,6 +82,7 @@ export function dayEvents(day: TimelineDay): DayEvent[] {
   for (const activity of day.activities) {
     events.push({ stream: 'moving', icon: kindIcon(activity.kind), label: activitySummary(activity) })
   }
+  for (const chess of day.chess) events.push({ stream: 'chess', icon: '♟️', label: chessSummary(chess) })
   if (day.scrobbles > 0) {
     events.push({
       stream: 'listening',
@@ -164,6 +166,7 @@ export function summarizeOnThisDay(day: TimelineDay): string {
   for (const book of day.booksFinished) parts.push(`finished reading ${book.title}`)
   for (const book of day.booksStarted) parts.push(`started reading ${book.title}`)
   for (const activity of day.activities) parts.push(lowerFirst(activitySummary(activity)))
+  for (const chess of day.chess) parts.push(`played ${chessSummary(chess)}`)
   if (day.scrobbles > 0) {
     parts.push(
       `${formatNumber(day.scrobbles)} scrobbles${day.topArtist ? ` · mostly ${day.topArtist}` : ''}`,
@@ -198,13 +201,14 @@ async function resolveOnThisDay(
   const { date, yearsAgo, scrobbles, topArtist } = target
   const [from, to] = localDayRange(date)
 
-  const [books, articles, links, films, activities, notes] = await Promise.allSettled([
+  const [books, articles, links, films, activities, notes, chess] = await Promise.allSettled([
     fetchBooksOnDate(date, signal),
     fetchArticlesOnDate(from, to, signal),
     fetchLinksOnDate(from, to, signal),
     fetchFilmsOnDate(date, signal),
     fetchActivitiesOnDate(date, signal),
     fetchNotesOnDate(from, to, signal),
+    fetchChessOnDate(date, signal),
   ])
   if (signal.aborted) return null
 
@@ -219,6 +223,7 @@ async function resolveOnThisDay(
     photos: photos.filter((p) => p.date.slice(0, 10) === date),
     notes: settled(notes) ?? [],
     concerts: concerts.filter((c) => c.date === date),
+    chess: settled(chess) ?? [],
     wrapped: wrappedReleaseYears(keyForOffset(0)).filter((y) => wrappedDate(y) === date),
     floor: null,
   })
@@ -248,7 +253,8 @@ export function useHomeTimeline(
       fetchMoving(signal),
       fetchNotes(signal),
       fetchOnThisDay(signal),
-    ]).then(async ([listening, reading, watching, moving, notes, otd]) => {
+      fetchChess(signal),
+    ]).then(async ([listening, reading, watching, moving, notes, otd, chess]) => {
       if (signal.aborted) return
 
       const l = settled(listening)
@@ -269,6 +275,7 @@ export function useHomeTimeline(
         photos,
         notes: n?.notes ?? [],
         concerts,
+        chess: settled(chess)?.days ?? [],
         wrapped: wrappedReleaseYears(keyForOffset(0)),
         floor: null,
       }).slice(0, HOME_DAYS)
