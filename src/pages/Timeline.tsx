@@ -81,6 +81,16 @@ const DAY_PAGE = 14
 /** Stops a runaway top-up if a cursor never drains. 10 pages is ~200 items. */
 const TOP_UP_LIMIT = 10
 
+/** How long one stream may take before we stop waiting for it and render the rest. A
+ * hung request (a stale socket, a wedged middlebox) neither rejects nor fulfills, and
+ * this page only renders when every stream settles — so each stream gets a deadline of
+ * its own, and a stalled one degrades exactly like a failed one. */
+const STREAM_TIMEOUT = 15_000
+
+/** The effect's abort signal, plus a per-stream deadline. */
+const streamSignal = (signal: AbortSignal) =>
+  AbortSignal.any([signal, AbortSignal.timeout(STREAM_TIMEOUT)])
+
 export async function loader(): Promise<TimelineData> {
   if (!import.meta.env.SSR) {
     // /timeline itself is prerendered, so a client nav there reads the baked-in static
@@ -121,7 +131,9 @@ async function topUp<T>(
     // Null floor means listening is exhausted, so show everything left.
     if (floor && oldest && oldest < floor) break
     try {
-      const result = await load(next, signal)
+      // Per-page deadline: a hung page stops just this stream here (the cursor is
+      // handed back, so the next click retries it) instead of holding the batch.
+      const result = await load(next, streamSignal(signal))
       all = [...all, ...result.items]
       next = result.nextCursor
     } catch {
@@ -171,12 +183,12 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
     Promise.allSettled([
       // Compact projection (count + top artist/day), not the full bundle —
       // this page renders no individual track, ~93% of the bundle unused.
-      fetchTimelineDays(controller.signal),
-      fetchReading(controller.signal),
-      fetchWatching(controller.signal),
-      fetchMoving(controller.signal),
-      fetchNotes(controller.signal),
-      fetchChess(controller.signal),
+      fetchTimelineDays(streamSignal(controller.signal)),
+      fetchReading(streamSignal(controller.signal)),
+      fetchWatching(streamSignal(controller.signal)),
+      fetchMoving(streamSignal(controller.signal)),
+      fetchNotes(streamSignal(controller.signal)),
+      fetchChess(streamSignal(controller.signal)),
     ]).then(async ([listening, reading, watching, moving, notes, chessResult]) => {
       if (controller.signal.aborted) return
 
@@ -317,7 +329,7 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
     const controller = new AbortController()
     controllerRef.current = controller
     try {
-      const older = await fetchOlderCompactDays(before, DAY_PAGE, controller.signal)
+      const older = await fetchOlderCompactDays(before, DAY_PAGE, streamSignal(controller.signal))
       const nextDays = [...days, ...older.days]
       const nextFloor =
         older.nextBefore != null && nextDays.length ? nextDays[nextDays.length - 1].date : null
@@ -413,8 +425,11 @@ function useTimeline(posts: PostSummary[], photos: Photo[], concerts: Concert[])
       setChess(nextChess.items)
       setChessCursor(nextChess.cursor)
     } catch (err) {
-      // Stop offering the button rather than looping on a broken endpoint.
-      if ((err as Error)?.name !== 'AbortError') setBefore(null)
+      // Stop offering the button rather than looping on a broken endpoint. A
+      // timed-out stream (STREAM_TIMEOUT) is transient like a user-caused abort,
+      // though — the button stays and the next click retries.
+      const name = (err as Error)?.name
+      if (name !== 'AbortError' && name !== 'TimeoutError') setBefore(null)
     } finally {
       setLoading(false)
     }
@@ -524,14 +539,14 @@ function useTimelineDay(date: string): DayFetchState {
 
     Promise.allSettled([
       staticContent,
-      fetchTimelineDay(date, controller.signal),
-      fetchArticlesOnDate(from, to, controller.signal),
-      fetchLinksOnDate(from, to, controller.signal),
-      fetchBooksOnDate(date, controller.signal),
-      fetchFilmsOnDate(date, controller.signal),
-      fetchActivitiesOnDate(date, controller.signal),
-      fetchNotesOnDate(from, to, controller.signal),
-      fetchChessOnDate(date, controller.signal),
+      fetchTimelineDay(date, streamSignal(controller.signal)),
+      fetchArticlesOnDate(from, to, streamSignal(controller.signal)),
+      fetchLinksOnDate(from, to, streamSignal(controller.signal)),
+      fetchBooksOnDate(date, streamSignal(controller.signal)),
+      fetchFilmsOnDate(date, streamSignal(controller.signal)),
+      fetchActivitiesOnDate(date, streamSignal(controller.signal)),
+      fetchNotesOnDate(from, to, streamSignal(controller.signal)),
+      fetchChessOnDate(date, streamSignal(controller.signal)),
     ]).then(([staticRes, listening, articles, links, books, films, activities, notes, chess]) => {
       if (controller.signal.aborted) return
 

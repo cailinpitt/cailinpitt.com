@@ -624,9 +624,13 @@ build-time posts, photos, and concerts (`src/lib/timeline.ts`). Articles get a �
 - **One stream failing costs that stream and nothing else.** This is the only page that reads every
   Worker. It loads them with `Promise.allSettled`: a missing stream contributes no rows, the day is
   assembled from the rest, and the error state appears only when *nothing* answered. `topUp()`
-  swallows for the same reason and hands the cursor back unchanged so the next click retries. (With
-  `Promise.all`, one dead endpoint rejected the batch and took the whole page down — as an
-  undeployed notes Worker once did.)
+  swallows for the same reason and hands the cursor back unchanged so the next click retries.
+  Every stream fetch also carries a 15s deadline (`STREAM_TIMEOUT`, via
+  `AbortSignal.any` + `AbortSignal.timeout`): a request that *hangs* — a stale socket, a wedged
+  middlebox — neither rejects nor fulfills, and the page renders only when every stream settles, so
+  without a deadline one stalled stream blanks the page indefinitely; with it, a hung stream
+  degrades exactly like a failed one. (With `Promise.all`, one dead endpoint rejected the batch and
+  took the whole page down — as an undeployed notes Worker once did.)
 - **Notes carry their own text** rather than a link — a note is at most 480 characters. A note's
   optional "re: …" reference (see [Notes](#notes)) shows here too, resolved against whatever this
   page already has loaded, never a fetch made just to label one.
