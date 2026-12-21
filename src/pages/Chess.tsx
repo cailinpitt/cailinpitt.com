@@ -96,34 +96,36 @@ export function Component() {
             <h2 id="chess-kinds-heading" className="eyebrow">
               By time class
             </h2>
-            <table className="chess-table">
-              <thead>
-                <tr>
-                  <th scope="col">Time class</th>
-                  <th scope="col">Games</th>
-                  <th scope="col">Record</th>
-                  <th scope="col">Now</th>
-                  <th scope="col">Peak</th>
-                  <th scope="col" className="visually-hidden">
-                    Rating over time
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.kinds.map((kind) => (
-                  <tr key={kind.kind}>
-                    <th scope="row">{kind.kind}</th>
-                    <td>{formatNumber(kind.games)}</td>
-                    <td>{recordLabel(kind)}</td>
-                    <td>{kind.rating != null ? formatNumber(kind.rating) : '—'}</td>
-                    <td>{kind.peak != null ? formatNumber(kind.peak) : '—'}</td>
-                    <td className="chess-spark-cell">
-                      <Spark points={kind.history} />
-                    </td>
+            <div className="chess-table-scroll">
+              <table className="chess-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Time class</th>
+                    <th scope="col">Games</th>
+                    <th scope="col">Record</th>
+                    <th scope="col">Now</th>
+                    <th scope="col">Peak</th>
+                    <th scope="col" className="visually-hidden">
+                      Rating over time
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {stats.kinds.map((kind) => (
+                    <tr key={kind.kind}>
+                      <th scope="row">{kind.kind}</th>
+                      <td>{formatNumber(kind.games)}</td>
+                      <td>{recordLabel(kind)}</td>
+                      <td>{kind.rating != null ? formatNumber(kind.rating) : '—'}</td>
+                      <td>{kind.peak != null ? formatNumber(kind.peak) : '—'}</td>
+                      <td className="chess-spark-cell">
+                        <Spark points={kind.history} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
 
           {stats.openings.length > 0 && (
@@ -131,29 +133,31 @@ export function Component() {
               <h2 id="chess-openings-heading" className="eyebrow">
                 Openings
               </h2>
-              <table className="chess-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Opening</th>
-                    <th scope="col">Games</th>
-                    <th scope="col">Record</th>
-                    <th scope="col">Win rate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.openings.map((opening) => (
-                    <tr key={opening.opening}>
-                      <th scope="row">
-                        {opening.opening}
-                        {opening.ecoCode && <span className="chess-eco">{opening.ecoCode}</span>}
-                      </th>
-                      <td>{formatNumber(opening.games)}</td>
-                      <td>{recordLabel(opening)}</td>
-                      <td>{winRate(opening.wins, opening.games) ?? 0}%</td>
+              <div className="chess-table-scroll">
+                <table className="chess-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Opening</th>
+                      <th scope="col">Games</th>
+                      <th scope="col">Record</th>
+                      <th scope="col">Win rate</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {stats.openings.map((opening) => (
+                      <tr key={opening.opening}>
+                        <th scope="row">
+                          {opening.opening}
+                          {opening.ecoCode && <span className="chess-eco">{opening.ecoCode}</span>}
+                        </th>
+                        <td>{formatNumber(opening.games)}</td>
+                        <td>{recordLabel(opening)}</td>
+                        <td>{winRate(opening.wins, opening.games) ?? 0}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           )}
 
@@ -225,8 +229,10 @@ function Spark({ points }: { points: { time: number; rating: number }[] }) {
       return `${x.toFixed(1)},${y.toFixed(1)}`
     })
     .join(' ')
+  // No width/height attributes: the viewBox plus `width: 100%` below lets the
+  // spark shrink with its cell, so the table can't force a horizontal scroll.
   return (
-    <svg className="chess-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    <svg className="chess-spark" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <polyline points={coords} fill="none" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   )

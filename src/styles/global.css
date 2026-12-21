@@ -6899,7 +6899,11 @@ a.comment-name:hover {
   color: var(--muted);
 }
 
-/* The two tables: time classes and openings. */
+/* The two tables: time classes and openings. A scroller wraps each, so a
+   narrow viewport scrolls the table, never the page. */
+.chess-table-scroll {
+  overflow-x: auto;
+}
 .chess-table {
   width: 100%;
   border-collapse: collapse;
@@ -6923,9 +6927,20 @@ a.comment-name:hover {
   color: var(--muted);
   font-size: 0.85em;
 }
+/* Scales to its cell (viewBox) instead of holding a fixed 140px, which is
+   what pushed the table past narrow screens. */
 .chess-spark {
   display: block;
+  width: 100%;
+  max-width: 140px;
   color: var(--stream-chess);
+}
+/* A floor, so the column can't be squeezed to zero when the text columns
+   take the width (the SVG has no intrinsic minimum to defend itself with).
+   With this floor the whole table fits a 375px phone; narrower viewports
+   scroll the table in its scroller above, never the page. */
+.chess-spark-cell {
+  min-width: 70px;
 }
 
 /* How games end, and the most frequent last moves: ruled rows, two columns. */
