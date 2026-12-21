@@ -137,39 +137,7 @@ export interface ChessStats {
   streaks: ChessStreaks
 }
 
-export interface ChessGame {
-  id: string
-  /** Unix seconds. */
-  time: number
-  /** YYYY-MM-DD, America/Chicago. */
-  day: string
-  kind: string
-  rated: boolean
-  result: 'win' | 'loss' | 'draw'
-  /** Mine, after the game. */
-  rating: number
-  /** Against the previous rated game of this kind; null without one. */
-  change: number | null
-  opponent: string | null
-  opponentRating: number | null
-  opening: string | null
-  termination: string | null
-  duration: number | null
-  tournament: string | null
-}
-
-export interface ChessGamePage {
-  games: ChessGame[]
-  /** Pass back as ?before=. Null means the history is done. */
-  nextCursor: string | null
-}
-
 export const fetchChessStats = (signal?: AbortSignal) => get<ChessStats>('/stats', signal)
-
-export const fetchChessGames = (signal?: AbortSignal) => get<ChessGamePage>('/games', signal)
-
-export const fetchOlderChessGames = (cursor: string, signal?: AbortSignal) =>
-  get<ChessGamePage>(`/games?before=${encodeURIComponent(cursor)}`, signal)
 
 /** "1h 42m", "12m 30s", "48s" — the game log's lengths. */
 export function durationLabel(seconds: number): string {

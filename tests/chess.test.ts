@@ -12,7 +12,7 @@ import {
   toRow,
   type ArchiveGame,
 } from '../worker-chess/src/games'
-import { decodeCursor, dailyHistory, encodeCursor, streaksOf } from '../worker-chess/src/store'
+import { dailyHistory, streaksOf } from '../worker-chess/src/store'
 
 const game = (over: Partial<ArchiveGame> = {}): ArchiveGame => ({
   uuid: 'a',
@@ -241,18 +241,6 @@ describe('dailyHistory', () => {
     const thinned = dailyHistory(points, 50)
     expect(thinned.length).toBeLessThanOrEqual(50)
     expect(thinned[thinned.length - 1]).toEqual(points[99])
-  })
-})
-
-describe('game log cursors', () => {
-  const id = '0e8a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4b'
-  it('round-trips "end_time:uuid"', () => {
-    expect(decodeCursor(encodeCursor(1_766_000_000, id))).toEqual({ time: 1_766_000_000, id })
-  })
-  it('rejects anything else', () => {
-    expect(decodeCursor('garbage')).toBeNull()
-    expect(decodeCursor('123:not-a-uuid')).toBeNull()
-    expect(decodeCursor('1.5:0e8a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4b')).toBeNull()
   })
 })
 

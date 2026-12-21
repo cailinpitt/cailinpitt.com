@@ -1,25 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Seo } from '../components/Seo'
 import { StatTile } from '../components/ListeningBits'
 import { pageSchema } from '../lib/structuredData'
-import { formatNumber, formatDayStamp } from '../lib/datetime'
-import { recordLabel } from '../lib/chess'
+import { formatDayStamp, formatNumber } from '../lib/datetime'
 import {
   durationLabel,
-  fetchChessGames,
   fetchChessStats,
-  fetchOlderChessGames,
+  recordLabel,
   terminationLabel,
   winRate,
-  type ChessGame,
   type ChessStats,
 } from '../lib/chess'
+
+const DESCRIPTION =
+  'Chess games Cailin Pitt has played on Chess.com: the record, the openings, and how the games end.'
 
 export function Component() {
   const [stats, setStats] = useState<ChessStats | null>(null)
   const [error, setError] = useState(false)
 
-  // The cron syncs hourly, so one fetch is enough; the log pages load more.
+  // The cron syncs hourly, so one fetch is enough.
   useEffect(() => {
     const controller = new AbortController()
     fetchChessStats(controller.signal)
@@ -34,24 +34,24 @@ export function Component() {
     <div className="chess">
       <Seo
         title="Chess"
-        description="Every chess game Cailin Pitt has played on Chess.com, and what it all adds up to."
+        description={DESCRIPTION}
         path="/chess"
         jsonLd={pageSchema({
           path: '/chess',
           title: 'Chess',
-          description: 'Every chess game Cailin Pitt has played on Chess.com, and what it all adds up to.',
+          description: DESCRIPTION,
           type: 'CollectionPage',
         })}
       />
 
       <h1>Chess</h1>
-      <p className="chess-lede">
-        Every game I&apos;ve played on{' '}
-        <a href="https://www.chess.com/player/ticketmasterceo" target="_blank" rel="noopener noreferrer">
+      <p>
+        Games I&apos;ve played on{' '}
+        <a href="https://www.chess.com" target="_blank" rel="noopener noreferrer">
           Chess.com
         </a>
-        , pulled from the public archives and rolled up. I&apos;m not good at chess; this page is the
-        evidence, with the sample size to prove it.
+        , from the public archive. The openings, last moves, and endings are read from the
+        games&apos; PGNs.
       </p>
 
       {error && !stats ? (
@@ -62,51 +62,39 @@ export function Component() {
         <p className="chess-empty">No games stored yet — the sync runs hourly.</p>
       ) : (
         <>
-          <section className="chess-record" aria-labelledby="chess-record-heading">
-            <h2 id="chess-record-heading" className="visually-hidden">
-              The record
-            </h2>
-            <p className="chess-record-line">
-              <strong>{recordLabel(stats)}</strong>
-              <span className="chess-record-sub">
-                over {formatNumber(stats.games)} games
-                {stats.first != null ? ` since ${formatDayStamp(new Date(stats.first * 1000).toISOString())}` : ''}
-              </span>
-            </p>
-            <p className="chess-streaks">
-              <span>
-                best run {stats.streaks.longestWins} wins
-              </span>
-              <span>
-                worst run {stats.streaks.longestLosses} losses
-              </span>
-              {stats.streaks.current && (
-                <span>
-                  currently on a {stats.streaks.current.length}-
-                  {stats.streaks.current.result === 'win' ? 'win' : 'loss'} streak
+          <section className="chess-record" aria-label="The record">
+            <h2 className="chess-headline">
+              <strong>{formatNumber(stats.games)}</strong> games ·{' '}
+              <strong>{formatNumber(stats.wins)}</strong> wins,{' '}
+              <strong>{formatNumber(stats.losses)}</strong> losses,{' '}
+              <strong>{formatNumber(stats.draws)}</strong> draws
+              {stats.first != null && (
+                <span className="chess-headline-since">
+                  {' '}
+                  since {formatDayStamp(new Date(stats.first * 1000).toISOString())}
                 </span>
               )}
-            </p>
+            </h2>
           </section>
 
-          <section className="chess-tiles" aria-labelledby="chess-tiles-heading">
-            <h2 id="chess-tiles-heading" className="visually-hidden">
+          <section className="chess-stats" aria-labelledby="chess-stats-heading">
+            <h2 id="chess-stats-heading" className="visually-hidden">
               Totals
             </h2>
             <dl className="stat-tiles">
               <StatTile label="Win rate" value={`${winRate(stats.wins, stats.games) ?? 0}%`} />
-              <StatTile label="Games played" value={stats.games} />
               <StatTile
                 label="Average game"
                 value={stats.duration ? durationLabel(stats.duration.average) : '—'}
               />
               <StatTile label="Longest win streak" value={stats.streaks.longestWins} />
+              <StatTile label="Longest loss streak" value={stats.streaks.longestLosses} />
             </dl>
           </section>
 
           <section className="chess-kinds" aria-labelledby="chess-kinds-heading">
             <h2 id="chess-kinds-heading" className="eyebrow">
-              ♟ By time class
+              By time class
             </h2>
             <table className="chess-table">
               <thead>
@@ -141,9 +129,8 @@ export function Component() {
           {stats.openings.length > 0 && (
             <section className="chess-openings" aria-labelledby="chess-openings-heading">
               <h2 id="chess-openings-heading" className="eyebrow">
-                Where the games go
+                Openings
               </h2>
-              <p className="chess-note">The openings I reach for most, and how they turn out.</p>
               <table className="chess-table">
                 <thead>
                   <tr>
@@ -179,7 +166,7 @@ export function Component() {
                 {(['win', 'loss', 'draw'] as const).map((result) => (
                   <div key={result}>
                     <h3 className="chess-ends-title">
-                      {result === 'win' ? 'How I win' : result === 'loss' ? 'How I lose' : 'Draws'}
+                      {result === 'win' ? 'Wins' : result === 'loss' ? 'Losses' : 'Draws'}
                     </h3>
                     <ul className="chess-ends-list">
                       {stats.terminations
@@ -204,18 +191,16 @@ export function Component() {
               </h2>
               <div className="chess-ends-cols">
                 <div>
-                  <h3 className="chess-ends-title">Most often the move I win on</h3>
-                  <MoveChips moves={stats.winningMoves} />
+                  <h3 className="chess-ends-title">When I win</h3>
+                  <MoveList moves={stats.winningMoves} />
                 </div>
                 <div>
-                  <h3 className="chess-ends-title">Most often the move I die on</h3>
-                  <MoveChips moves={stats.losingMoves} />
+                  <h3 className="chess-ends-title">When I lose</h3>
+                  <MoveList moves={stats.losingMoves} />
                 </div>
               </div>
             </section>
           )}
-
-          <GameLog total={stats.games} />
         </>
       )}
     </div>
@@ -247,131 +232,20 @@ function Spark({ points }: { points: { time: number; rating: number }[] }) {
   )
 }
 
-function MoveChips({ moves }: { moves: { move: string; games: number }[] }) {
-  if (!moves.length) return <p className="chess-note">None, or no moves were stored.</p>
+/** The most frequent last moves, as ruled rows like the endings above. */
+function MoveList({ moves }: { moves: { move: string; games: number }[] }) {
+  if (!moves.length) return <p className="chess-empty">None stored.</p>
   return (
-    <ul className="chess-chips">
+    <ul className="chess-ends-list">
       {moves.map((m) => (
         <li key={m.move}>
-          <code>{m.move}</code>
-          <span>{formatNumber(m.games)}×</span>
+          <span className="chess-ends-label">
+            <code>{m.move}</code>
+          </span>
+          <span className="chess-ends-count">{formatNumber(m.games)}</span>
         </li>
       ))}
     </ul>
-  )
-}
-
-const dayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-
-const gameLink = (id: string) => `https://www.chess.com/game/live/${id}`
-const playerLink = (username: string) => `https://www.chess.com/player/${encodeURIComponent(username)}`
-
-function GameLog({ total }: { total: number }) {
-  const [games, setGames] = useState<ChessGame[] | null>(null)
-  const [cursor, setCursor] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const controllerRef = useRef<AbortController | null>(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    controllerRef.current = controller
-    fetchChessGames(controller.signal)
-      .then((page) => {
-        setGames(page.games)
-        setCursor(page.nextCursor)
-      })
-      .catch(() => setGames([]))
-    return () => controller.abort()
-  }, [])
-
-  useEffect(() => () => controllerRef.current?.abort(), [])
-
-  const loadMore = useCallback(async () => {
-    if (cursor == null || loading) return
-    setLoading(true)
-    controllerRef.current?.abort()
-    const controller = new AbortController()
-    controllerRef.current = controller
-    try {
-      const page = await fetchOlderChessGames(cursor, controller.signal)
-      setGames((prev) => {
-        // The cursor is exclusive, but dedupe anyway — a game added between two
-        // requests could otherwise land on both pages.
-        const seen = new Set((prev ?? []).map((g) => g.id))
-        return [...(prev ?? []), ...page.games.filter((g) => !seen.has(g.id))]
-      })
-      setCursor(page.nextCursor)
-    } catch {
-      // Stop offering the button rather than looping on a broken endpoint.
-      setCursor(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [cursor, loading])
-
-  const empty = games != null && games.length === 0
-
-  return (
-    <section className="chess-log" aria-labelledby="chess-log-heading">
-      <h2 id="chess-log-heading" className="eyebrow">
-        The log
-      </h2>
-      <p className="chess-note">Newest first; each game links to its replay on Chess.com.</p>
-      {empty && <p className="chess-empty">No games in the log yet.</p>}
-      {games && games.length > 0 && (
-        <ol className="chess-games">
-          {games.map((game) => (
-            <li key={game.id}>
-              <div className="chess-game">
-                <a className="chess-game-result" href={gameLink(game.id)} title="Watch the game on Chess.com">
-                  <span className={`chess-badge is-${game.result}`}>
-                    {game.result === 'win' ? 'W' : game.result === 'loss' ? 'L' : 'D'}
-                  </span>
-                  <span className="chess-game-when">
-                    {dayFmt.format(new Date(`${game.day}T12:00:00Z`))}
-                  </span>
-                  <span className="chess-game-kind">{game.kind}</span>
-                </a>
-                <div className="chess-game-mid">
-                  {game.opponent && (
-                    <a href={playerLink(game.opponent)} target="_blank" rel="noopener noreferrer">
-                      {game.opponent}
-                      {game.opponentRating != null ? ` (${formatNumber(game.opponentRating)})` : ''}
-                    </a>
-                  )}
-                  {game.opening && <span className="chess-game-opening">{game.opening}</span>}
-                  {game.tournament && <span className="chess-game-tournament">{game.tournament}</span>}
-                  {terminationLabel(game.termination) && (
-                    <span className="chess-game-end">{terminationLabel(game.termination)}</span>
-                  )}
-                </div>
-                <div className="chess-game-right">
-                  <span className="chess-game-rating">
-                    {formatNumber(game.rating)}
-                    {game.change != null && game.change !== 0 && (
-                      <span className={game.change > 0 ? 'is-up' : 'is-down'}>
-                        {game.change > 0 ? ` +${game.change}` : ` ${game.change}`}
-                      </span>
-                    )}
-                  </span>
-                  {game.duration != null && <span className="chess-game-duration">{durationLabel(game.duration)}</span>}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-      {games && games.length > 0 && cursor != null && (
-        <>
-          <p className="load-progress">
-            Showing {formatNumber(games.length)} of {formatNumber(total)}
-          </p>
-          <button className="load-more" onClick={loadMore} disabled={loading}>
-            {loading ? 'Loading…' : 'Load older games'}
-          </button>
-        </>
-      )}
-    </section>
   )
 }
 

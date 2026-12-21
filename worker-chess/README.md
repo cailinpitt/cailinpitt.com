@@ -1,7 +1,7 @@
 # worker-chess
 
 My Chess.com games: the per-day rollup [/timeline](https://cailinpitt.com/timeline) uses, and the
-stats bundle and game log behind the [/chess](https://cailinpitt.com/chess) page. Data comes from
+stats behind the [/chess](https://cailinpitt.com/chess) page. Data comes from
 Chess.com's [public API](https://www.chess.com/news/view/published-data-api), which needs no key.
 
 The archive JSON carries no per-game detail — no moves, opening name, or termination. Those are
@@ -16,7 +16,6 @@ tests), and the opening name comes from the `eco` URL slug.
 - `GET /stats` — the /chess bundle: totals and streaks, per-kind record with current/peak rating
   and a rating history, top openings, the most frequent winning/losing last moves, and how games
   end
-- `GET /games?before=<end_time>:<uuid>&limit=N` — the game log, newest first (limit ≤ 200)
 
 Days are US Central.
 

@@ -471,22 +471,20 @@ committed to the repo and loaded like `photos.json` (see `src/lib/content.server
 
 ## Chess
 
-`/chess` is every game I've played on Chess.com, plus what it adds up to: the overall record and
-streaks, a per-time-class record with current/peak rating and a rating sparkline, the most-played
-openings with their own records, the most frequent winning/losing last moves, how games end, and a
-paginated game log linking to each replay on chess.com. Owned by `worker-chess/`.
+`/chess` is what my Chess.com games add up to: the overall record and streaks, a per-time-class
+record with current/peak rating and a rating sparkline, the most-played openings with their own
+records, how games end, and the most frequent winning/losing last moves. There is deliberately no
+per-game log — at ~16k games, aggregates are the only useful view. Owned by `worker-chess/`.
 
 - **The archive JSON carries no per-game detail** — no moves, opening name, or termination. All of
   it lives in each game's PGN, which `src/games.ts` parses (the moves, my last move, the duration,
   the ECO code, the termination). The opening *name* comes from the `eco` URL slug. A parser change
   is therefore not just a deploy: the backfill is an upsert, and re-running it rewrites every row
   with the new fields.
-- **`rating` is the post-game rating** (Chess.com's own field), so the log's per-game change is
-  against the previous stored rated game of the same kind.
+- **`rating` is the post-game rating** (Chess.com's own field), so "now" and "peak" per time
+  class are just the last and highest stored values.
 - **Dailies run for days**, so `stats`' average game length only counts games under an hour; the
   longest-game figure includes them.
-- **The game log pages by keyset** on `(end_time, id)`, not offset — the cursor is
-  `end_time:uuid`.
 - **`day` buckets are America/Chicago**, like every other log on the site; the same rollup feeds
   the chess lines on `/timeline` (the `/days` endpoint).
 - **The data source** is Chess.com's [public API](https://www.chess.com/news/view/published-data-api),

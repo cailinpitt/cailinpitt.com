@@ -1,5 +1,5 @@
 // D1 reads for the chess API: games rolled up per day and kind at query time
-// for /timeline, plus the /chess page's stats and paginated game log.
+// for /timeline, plus the /chess page's stats.
 
 /** Days per page, and the ceiling on what a caller may ask for. */
 export const DAY_PAGE = 30
@@ -259,7 +259,7 @@ export async function fetchStats(db: D1Database): Promise<ChessStats> {
          FROM games WHERE opening IS NOT NULL
          GROUP BY opening
          ORDER BY games DESC, opening
-         LIMIT 25`,
+         LIMIT 15`,
       )
       .all<OpeningStat>(),
     db
@@ -267,7 +267,7 @@ export async function fetchStats(db: D1Database): Promise<ChessStats> {
         `SELECT last_move AS move, COUNT(*) AS games
          FROM games WHERE result = 'win' AND last_move IS NOT NULL
          GROUP BY last_move ORDER BY games DESC, last_move
-         LIMIT 15`,
+         LIMIT 10`,
       )
       .all<MoveStat>(),
     db
@@ -275,7 +275,7 @@ export async function fetchStats(db: D1Database): Promise<ChessStats> {
         `SELECT last_move AS move, COUNT(*) AS games
          FROM games WHERE result = 'loss' AND last_move IS NOT NULL
          GROUP BY last_move ORDER BY games DESC, last_move
-         LIMIT 15`,
+         LIMIT 10`,
       )
       .all<MoveStat>(),
     db
@@ -345,108 +345,3 @@ export async function fetchStats(db: D1Database): Promise<ChessStats> {
   }
 }
 
-// The game log, newest first.
-
-export const GAME_PAGE = 50
-const MAX_GAME_PAGE = 200
-
-export interface GameLogRow {
-  id: string
-  /** Unix seconds. */
-  time: number
-  /** YYYY-MM-DD, America/Chicago — the date label as the timeline shows it. */
-  day: string
-  kind: string
-  rated: boolean
-  result: 'win' | 'loss' | 'draw'
-  rating: number
-  /** Against the previous rated game of this kind; null without one. */
-  change: number | null
-  opponent: string | null
-  opponentRating: number | null
-  opening: string | null
-  termination: string | null
-  duration: number | null
-  tournament: string | null
-}
-
-export interface GamePage {
-  games: GameLogRow[]
-  nextCursor: string | null
-}
-
-interface LogRow {
-  id: string
-  end_time: number
-  day: string
-  kind: string
-  rated: number
-  result: string
-  rating: number
-  opponent: string | null
-  opponent_rating: number | null
-  opening: string | null
-  termination: string | null
-  duration: number | null
-  tournament: string | null
-  prev: number | null
-}
-
-export const encodeCursor = (time: number, id: string): string => `${time}:${id}`
-
-/** "end_time:uuid" from the previous page; null when unparseable. */
-export function decodeCursor(cursor: string): { time: number; id: string } | null {
-  const i = cursor.indexOf(':')
-  if (i < 1) return null
-  const time = Number(cursor.slice(0, i))
-  const id = cursor.slice(i + 1)
-  if (!Number.isInteger(time) || time <= 0) return null
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
-  return { time, id }
-}
-
-/** The newest `limit` games before the cursor (exclusive). */
-export async function fetchGames(db: D1Database, before: string | null, limit = GAME_PAGE): Promise<GamePage> {
-  const size = Math.min(Math.max(1, limit), MAX_GAME_PAGE)
-  const start = before ? decodeCursor(before) : null
-  if (before && !start) throw new Error('bad cursor')
-  const where = start ? 'WHERE (end_time, id) < (?1, ?2)' : ''
-  const prepared = db
-    .prepare(
-      `WITH ranked AS (
-         SELECT id, end_time, day, kind, rated, result, rating, opponent, opponent_rating,
-                opening, termination, duration, tournament,
-                LAG(rating) OVER (PARTITION BY kind, rated ORDER BY end_time, id) AS prev
-         FROM games
-       )
-       SELECT * FROM ranked
-       ${where}
-       ORDER BY end_time DESC, id DESC
-       LIMIT ?${start ? 3 : 1}`,
-    )
-  const { results } = start
-    ? await prepared.bind(start.time, start.id, size + 1).all<LogRow>()
-    : await prepared.bind(size + 1).all<LogRow>()
-
-  const rows = (results ?? []).map((r) => ({
-    id: r.id,
-    time: r.end_time,
-    day: r.day,
-    kind: r.kind,
-    rated: r.rated === 1,
-    result: r.result as GameLogRow['result'],
-    rating: r.rating,
-    // LAG runs over the whole table, so a page boundary can't cut a change.
-    change: r.rated === 1 && r.prev != null ? r.rating - r.prev : null,
-    opponent: r.opponent,
-    opponentRating: r.opponent_rating,
-    opening: r.opening,
-    termination: r.termination,
-    duration: r.duration,
-    tournament: r.tournament,
-  }))
-  return {
-    games: rows.slice(0, size),
-    nextCursor: rows.length > size ? encodeCursor(rows[rows.length - 1].time, rows[rows.length - 1].id) : null,
-  }
-}

@@ -1,11 +1,11 @@
 // Chess API for cailinpitt.com.
 //
 //  scheduled (hourly): pull recent Chess.com archives into D1 (sync.ts).
-//  fetch: per-day rollups for /timeline, plus the /chess page's stats and
-//         game log — all from D1, behind the edge cache.
+//  fetch: per-day rollups for /timeline, plus the /chess page's stats —
+//         all from D1, behind the edge cache.
 
 import { sync } from './sync'
-import { DAY_PAGE, GAME_PAGE, decodeCursor, fetchDay, fetchDays, fetchGames, fetchStats } from './store'
+import { DAY_PAGE, fetchDay, fetchDays, fetchStats } from './store'
 import { instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 const EDGE_TTL = 300
@@ -106,17 +106,6 @@ export default instrument<Env>('chess', {
       if (url.pathname === '/stats') {
         return cached(url, 'stats', ctx, cors, async () =>
           json(await fetchStats(env.DB), LIVE_TTL),
-        )
-      }
-
-      if (url.pathname === '/games') {
-        const cursor = url.searchParams.get('before')
-        if (cursor && !decodeCursor(cursor)) {
-          return new Response('Bad cursor', { status: 400, headers: cors })
-        }
-        const limit = Number(url.searchParams.get('limit')) || GAME_PAGE
-        return cached(url, 'games', ctx, cors, async () =>
-          json(await fetchGames(env.DB, cursor, Math.trunc(limit)), LIVE_TTL),
         )
       }
 
