@@ -477,6 +477,13 @@ cd worker-chess && npx wrangler d1 execute cailinpitt-chess \
   --remote --file=../scripts/chess-backfill.sql
 ```
 
+The backfill is an upsert, so re-running it refreshes the per-game detail (opening, termination,
+moves) after a parser change in `worker-chess/src/games.ts`.
+
+Schema changes are one-shot `worker-chess/schema-vN.sql` files — run
+`npx wrangler d1 execute cailinpitt-chess --remote --file=schema-vN.sql` from `worker-chess/`,
+deploy the Worker, then re-run the backfill if the row shape changed.
+
 The Worker's cron keeps the current month up to date. Setup is in
 [worker-chess/README.md](worker-chess/README.md#setup).
 

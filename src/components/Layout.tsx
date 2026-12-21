@@ -60,6 +60,7 @@ export function Layout() {
                   { to: '/links', label: 'Links' },
                   { to: '/watching', label: 'Watching' },
                   { to: '/concerts', label: 'Concerts' },
+                  { to: '/chess', label: 'Chess' },
                   { to: '/moving', label: 'Moving' },
                 ]}
               />

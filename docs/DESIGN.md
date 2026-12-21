@@ -9,7 +9,7 @@ about to touch.
 
 - [Blog posts](#blog-posts) · [Photos](#photos) · [standard.site / Bluesky](#standardsite--bluesky)
 - Pages: [/now](#now) · [/uses](#uses) · [/notes](#notes) · [/listening](#listening) · [/reading](#reading) ·
-  [/links](#links) · [/watching](#watching) · [/concerts](#concerts) · [/moving](#moving) · [/guestbook](#guestbook) ·
+  [/links](#links) · [/watching](#watching) · [/concerts](#concerts) · [/chess](#chess) · [/moving](#moving) · [/guestbook](#guestbook) ·
   [/timeline](#timeline) ·
   [/photos](#photos-page) ·
   [/photos/map](#photo-map) · [/colophon](#colophon) · [/blog](#blog-index)
@@ -468,6 +468,32 @@ committed to the repo and loaded like `photos.json` (see `src/lib/content.server
   Archives has one, falling back to the lineup.
 - The homepage and `/now` show a **last-seen card** (`ConcertBar`), built from the same static data
   — unlike the other `now-bar`s on those pages, it isn't a Worker `/now.json` fetch.
+
+## Chess
+
+`/chess` is every game I've played on Chess.com, plus what it adds up to: the overall record and
+streaks, a per-time-class record with current/peak rating and a rating sparkline, the most-played
+openings with their own records, the most frequent winning/losing last moves, how games end, and a
+paginated game log linking to each replay on chess.com. Owned by `worker-chess/`.
+
+- **The archive JSON carries no per-game detail** — no moves, opening name, or termination. All of
+  it lives in each game's PGN, which `src/games.ts` parses (the moves, my last move, the duration,
+  the ECO code, the termination). The opening *name* comes from the `eco` URL slug. A parser change
+  is therefore not just a deploy: the backfill is an upsert, and re-running it rewrites every row
+  with the new fields.
+- **`rating` is the post-game rating** (Chess.com's own field), so the log's per-game change is
+  against the previous stored rated game of the same kind.
+- **Dailies run for days**, so `stats`' average game length only counts games under an hour; the
+  longest-game figure includes them.
+- **The game log pages by keyset** on `(end_time, id)`, not offset — the cursor is
+  `end_time:uuid`.
+- **`day` buckets are America/Chicago**, like every other log on the site; the same rollup feeds
+  the chess lines on `/timeline` (the `/days` endpoint).
+- **The data source** is Chess.com's [public API](https://www.chess.com/news/view/published-data-api),
+  no key, keeping only the last 39 months. The hourly cron reads the current month (and last month's
+  until it closes); history comes from `npm run chess:backfill`.
+- API base: `VITE_CHESS_API` (default `https://chess.cailinpitt.com`).
+- Setup and testing: [`worker-chess/README.md`](../worker-chess/README.md)
 
 ## Moving
 

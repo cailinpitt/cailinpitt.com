@@ -9,8 +9,8 @@
 
 import { recentMonths, toRow, type ArchiveGame, type GameRow } from './games'
 
-// D1 caps bound parameters at 100 per query; each game binds 7.
-const ROWS_PER_INSERT = 14
+// D1 caps bound parameters at 100 per query; each game binds 16.
+const ROWS_PER_INSERT = 6
 
 /** How far behind the newest stored game to re-offer. */
 const OVERLAP = 24 * 60 * 60
@@ -28,11 +28,34 @@ async function insertGames(db: D1Database, rows: GameRow[]): Promise<number> {
     statements.push(
       db
         .prepare(
-          `INSERT OR IGNORE INTO games (id, end_time, day, kind, rated, result, rating)
-           VALUES ${chunk.map(() => '(?,?,?,?,?,?,?)').join(',')}
+          `INSERT OR IGNORE INTO games (
+             id, end_time, day, kind, rated, result, rating,
+             opponent, opponent_rating, duration, opening, eco_code,
+             termination, last_move, moves, tournament
+           )
+           VALUES ${chunk.map(() => '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').join(',')}
            RETURNING id`,
         )
-        .bind(...chunk.flatMap((r) => [r.id, r.endTime, r.day, r.kind, r.rated ? 1 : 0, r.result, r.rating])),
+        .bind(
+          ...chunk.flatMap((r) => [
+            r.id,
+            r.endTime,
+            r.day,
+            r.kind,
+            r.rated ? 1 : 0,
+            r.result,
+            r.rating,
+            r.opponent,
+            r.opponentRating,
+            r.duration,
+            r.opening,
+            r.ecoCode,
+            r.termination,
+            r.lastMove,
+            r.moves,
+            r.tournament,
+          ]),
+        ),
     )
   }
   if (!statements.length) return 0

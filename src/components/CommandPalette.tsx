@@ -60,6 +60,7 @@ export const PAGES: Entry[] = [
   { id: 'page:/links', label: 'Links', kind: 'Page', to: '/links', keywords: 'saved bookmarks interesting sites tools' },
   { id: 'page:/watching', label: 'Watching', kind: 'Page', to: '/watching', keywords: 'films movies letterboxd cinema' },
   { id: 'page:/concerts', label: 'Concerts', kind: 'Page', to: '/concerts', keywords: 'shows gigs live music concertarchives' },
+  { id: 'page:/chess', label: 'Chess', kind: 'Page', to: '/chess', keywords: 'chess.com games openings rating blitz bullet rapid blunder' },
   { id: 'page:/moving', label: 'Moving', kind: 'Page', to: '/moving', keywords: 'bike cycling ebike scooter rides lifting gym workouts miles' },
   {
     id: 'page:/timeline',

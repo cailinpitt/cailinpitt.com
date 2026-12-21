@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Pull every Chess.com monthly archive into SQL for the chess Worker's D1.
 //
-//   npm run chess:backfill
+//   node scripts/chess-backfill.mjs
 //   cd worker-chess && npx wrangler d1 execute cailinpitt-chess \
 //     --remote --file=../scripts/chess-backfill.sql
 //
-// Safe to re-run: every insert is INSERT OR IGNORE on the game uuid.
+// Safe to re-run: every insert is an upsert on the game uuid, so it refreshes
+// the per-game detail (opening, termination, moves, …) on rows that already
+// exist — that is how the schema-v2 columns get filled on old games.
 
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -17,7 +19,36 @@ const OUT = path.join(ROOT, 'scripts', 'chess-backfill.sql')
 const USER = process.env.CHESS_USER ?? 'ticketmasterceo'
 const ROWS_PER_INSERT = 100
 
-const quote = (value) => `'${String(value).replace(/'/g, "''")}'`
+const quote = (value) => (value == null ? 'NULL' : `'${String(value).replace(/'/g, "''")}'`)
+
+// The games columns in toRow's field names and SQL types:
+//   s — text (quoted, NULL-able)
+//   i — integer (NULL-able)
+//   b — stored 0/1
+const COLUMNS = [
+  ['id', 'id', 's'],
+  ['end_time', 'endTime', 'i'],
+  ['day', 'day', 's'],
+  ['kind', 'kind', 's'],
+  ['rated', 'rated', 'b'],
+  ['result', 'result', 's'],
+  ['rating', 'rating', 'i'],
+  ['opponent', 'opponent', 's'],
+  ['opponent_rating', 'opponentRating', 'i'],
+  ['duration', 'duration', 'i'],
+  ['opening', 'opening', 's'],
+  ['eco_code', 'ecoCode', 's'],
+  ['termination', 'termination', 's'],
+  ['last_move', 'lastMove', 's'],
+  ['moves', 'moves', 's'],
+  ['tournament', 'tournament', 's'],
+]
+
+const value = (row, [column, prop, type]) => {
+  if (type === 'b') return row[prop] ? 1 : 0
+  if (type === 'i') return row[prop] ?? 'NULL'
+  return quote(row[prop])
+}
 
 async function getJSON(url) {
   const res = await fetch(url, {
@@ -44,12 +75,13 @@ const statements = []
 for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
   const values = rows
     .slice(i, i + ROWS_PER_INSERT)
-    .map(
-      (r) =>
-        `(${quote(r.id)},${r.endTime},${quote(r.day)},${quote(r.kind)},${r.rated ? 1 : 0},${quote(r.result)},${r.rating})`,
-    )
+    .map((row) => `(${COLUMNS.map((c) => value(row, c)).join(',')})`)
   statements.push(
-    `INSERT OR IGNORE INTO games (id, end_time, day, kind, rated, result, rating) VALUES\n${values.join(',\n')};`,
+    `INSERT INTO games (${COLUMNS.map(([c]) => c).join(', ')}) VALUES\n${values.join(',\n')}\nON CONFLICT(id) DO UPDATE SET\n${COLUMNS.filter(
+      ([c]) => c !== 'id',
+    )
+      .map(([c]) => `  ${c} = excluded.${c}`)
+      .join(',\n')}\n;`,
   )
 }
 

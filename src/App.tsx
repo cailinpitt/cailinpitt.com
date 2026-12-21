@@ -54,6 +54,7 @@ export const routes: RouteRecord[] = [
             .filter((p) => p.kind === 'm' || p.kind === 'w')
             .map((p) => urlFor(p.kind, p.key)),
       },
+      { path: 'chess', lazy: () => import('./pages/Chess') },
       { path: 'reading', lazy: () => import('./pages/Reading') },
       { path: 'reading/articles', lazy: () => import('./pages/ReadingArticles') },
       { path: 'links', lazy: () => import('./pages/Links') },
