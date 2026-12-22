@@ -72,7 +72,13 @@ export function dayEvents(day: TimelineDay): DayEvent[] {
   for (const year of day.wrapped) {
     events.push({ stream: 'listening', icon: '🎁', label: `${year} Wrapped is out` })
   }
-  for (const film of day.films) events.push({ stream: 'watching', icon: '🎬', label: `Watched ${film.title}` })
+  // A single film is a discrete moment worth naming; several fold into one
+  // count line, the way scrobbles and articles do.
+  if (day.films.length === 1) {
+    events.push({ stream: 'watching', icon: '🎬', label: `Watched ${day.films[0].title}` })
+  } else if (day.films.length > 1) {
+    events.push({ stream: 'watching', icon: '🎬', label: `${day.films.length} films watched` })
+  }
   for (const book of day.booksFinished) {
     events.push({ stream: 'reading', icon: '📚', label: `Finished reading ${book.title}` })
   }
@@ -162,7 +168,8 @@ export function summarizeOnThisDay(day: TimelineDay): string {
   for (const post of day.posts) parts.push(`published “${post.title}”`)
   for (const concert of day.concerts) parts.push(`saw ${concert.artists.join(' / ')}`)
   for (const year of day.wrapped) parts.push(`wrapped up ${year} in music`)
-  for (const film of day.films) parts.push(`watched ${film.title}`)
+  if (day.films.length === 1) parts.push(`watched ${day.films[0].title}`)
+  else if (day.films.length > 1) parts.push(`watched ${day.films.length} films`)
   for (const book of day.booksFinished) parts.push(`finished reading ${book.title}`)
   for (const book of day.booksStarted) parts.push(`started reading ${book.title}`)
   for (const activity of day.activities) parts.push(lowerFirst(activitySummary(activity)))

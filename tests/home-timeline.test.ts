@@ -43,6 +43,20 @@ describe('dayEvents', () => {
     ])
   })
 
+  it('collapses several films into one count line, like scrobbles and articles', () => {
+    const day: TimelineDay = {
+      ...base,
+      films: [
+        { title: 'Dune' } as TimelineDay['films'][number],
+        { title: 'Interstellar' } as TimelineDay['films'][number],
+        { title: 'Dune: Part Two' } as TimelineDay['films'][number],
+      ],
+    }
+    expect(dayEvents(day).map((e) => `${e.icon} ${e.stream}:${e.label}`)).toEqual([
+      '🎬 watching:3 films watched',
+    ])
+  })
+
   it('lists saved links after saved articles, each with its own glyph', () => {
     const day: TimelineDay = {
       ...base,
@@ -76,6 +90,17 @@ describe('summarizeOnThisDay', () => {
       films: [{ title: 'Dune' } as TimelineDay['films'][number]],
     }
     expect(summarizeOnThisDay(day)).toBe('watched Dune · biked 12.4 miles · lifted for 32m')
+  })
+
+  it('folds several films into a count rather than naming each one', () => {
+    const day: TimelineDay = {
+      ...base,
+      films: [
+        { title: 'Dune' } as TimelineDay['films'][number],
+        { title: 'Interstellar' } as TimelineDay['films'][number],
+      ],
+    }
+    expect(summarizeOnThisDay(day)).toBe('watched 2 films')
   })
 
   it('includes the streams the old music-only line dropped', () => {

@@ -935,9 +935,28 @@ function TimelineRow({ day, context }: { day: TimelineDay; context?: ContextSour
           <BookEvent key={`start-${book.userBookId}-${book.readId}`} book={book} verb="Started reading" />
         ))}
 
-        {day.films.map((film) => (
-          <FilmEvent key={film.id} film={film} />
-        ))}
+        {day.films.length === 1 && <FilmEvent film={day.films[0]} />}
+        {day.films.length > 1 && (
+          <li className="timeline-event" data-stream="watching">
+            <span className="timeline-icon" aria-hidden="true">
+              🎬
+            </span>
+            <span>
+              <span className="timeline-label">
+                <Link to="/watching">
+                  {day.films.length} films watched
+                </Link>
+              </span>
+              <ul className="timeline-sublist">
+                {day.films.map((film) => (
+                  <li key={film.id}>
+                    <FilmLabel film={film} />
+                  </li>
+                ))}
+              </ul>
+            </span>
+          </li>
+        )}
 
         {day.concerts.map((concert) => (
           <ConcertEvent key={concert.id} concert={concert} />
@@ -1079,12 +1098,6 @@ function TimelineRow({ day, context }: { day: TimelineDay; context?: ContextSour
 }
 
 function FilmEvent({ film }: { film: Film }) {
-  const href = letterboxdUrl(film)
-  // Year is part of the title text ("Tag (2018)"); rating/rewatch are notes
-  // about the viewing and go in the muted clause after, either optional.
-  const name = `${film.title}${film.year ? ` (${film.year})` : ''}`
-  const detail = [stars(film.rating), film.rewatch ? 'rewatch' : null].filter(Boolean).join(' · ')
-
   return (
     <li className="timeline-event" data-stream="watching">
       <span className="timeline-icon" aria-hidden="true">
@@ -1092,16 +1105,32 @@ function FilmEvent({ film }: { film: Film }) {
       </span>
       <span>
         <span className="timeline-label">Watched</span>{' '}
-        {href ? (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {name}
-          </a>
-        ) : (
-          name
-        )}
-        {detail && <span className="timeline-detail"> · {detail}</span>}
+        <FilmLabel film={film} />
       </span>
     </li>
+  )
+}
+
+/** The film's name and, after it in muted text, notes about the viewing:
+    its rating and, if a rewatch, a rewatch marker. */
+function FilmLabel({ film }: { film: Film }) {
+  const href = letterboxdUrl(film)
+  // Year is part of the title text ("Tag (2018)"); rating/rewatch are notes
+  // about the viewing and go in the muted clause after, either optional.
+  const name = `${film.title}${film.year ? ` (${film.year})` : ''}`
+  const detail = [stars(film.rating), film.rewatch ? 'rewatch' : null].filter(Boolean).join(' · ')
+
+  return (
+    <>
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {name}
+        </a>
+      ) : (
+        name
+      )}
+      {detail && <span className="timeline-detail"> · {detail}</span>}
+    </>
   )
 }
 
