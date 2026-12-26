@@ -647,7 +647,7 @@ place(
   10,
 )
 place(pie('Clients', `sum by (client) (count_over_time(${req()} [$__interval]))`, 'client', {
-  description: 'From the user agent. cli is curl/wget and friends hitting the text views; bot is crawlers and link previews; none sent no user agent.',
+  description: 'From the user agent. cli is curl/wget and friends; bot is crawlers and link previews; none sent no user agent.',
 }), 6, 10)
 place(
   {

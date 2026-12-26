@@ -28,7 +28,6 @@ import {
   type SavedFilter,
 } from './store'
 import { syncBooks } from './sync'
-import { renderText } from './text'
 import { errorText, instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 /** Edge-cache lifetime. The underlying data changes daily, or when you save one. */
@@ -117,25 +116,6 @@ function json(body: unknown, ttl: { browser: number; edge: number }): Response {
       'cache-control':
         `public, max-age=${ttl.browser}, s-maxage=${ttl.edge}` +
         `, stale-while-revalidate=${ttl.edge}`,
-    },
-  })
-}
-
-// Deliberately narrow: anything not clearly a CLI fetcher gets the normal redirect.
-const CLI_AGENT = /^(curl|wget|httpie|HTTPie|xh|powershell|fetch)\b/i
-
-function wantsText(request: Request, url: URL): boolean {
-  if (url.searchParams.has('format') || url.searchParams.has('json')) return false
-  const ua = request.headers.get('user-agent') ?? ''
-  return CLI_AGENT.test(ua)
-}
-
-/** Like json(): omits CORS so the cached entry stays origin-independent. */
-function textResponse(body: string): Response {
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': `public, max-age=${EDGE_TTL}`,
     },
   })
 }
@@ -240,21 +220,6 @@ export default instrument<Env>('reading', {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors })
 
     try {
-      // curl → terminal view, checked before the browser redirect below.
-      if ((url.pathname === '/' || url.pathname === '/reading') && wantsText(request, url)) {
-        const offset = Number(env.TZ_OFFSET_SECONDS) || 0
-        return cached(url, 'text', ctx, cors, async () =>
-          textResponse(
-            renderText(await buildBundle(env.DB, localYear(offset)), {
-              // ?T disables color, matching wttr.in's convention.
-              color: !url.searchParams.has('T'),
-              offset,
-              year: localYear(offset),
-            }),
-          ),
-        )
-      }
-
       // One path, three verbs, keyed by url (or id): POST save, PATCH note, DELETE drop.
       if (url.pathname === '/ingest') {
         if (!authorized(request, env.INGEST_TOKEN)) {
@@ -503,8 +468,6 @@ export default instrument<Env>('reading', {
         return res ?? new Response('Not found', { status: 404, headers: cors })
       }
 
-      // 302 + no-store: this response is User-Agent dependent (terminal view
-      // shares the path), so a cached redirect could break `curl` for this URL.
       if (url.pathname === '/' || url.pathname === '/reading') {
         return new Response(null, {
           status: 302,

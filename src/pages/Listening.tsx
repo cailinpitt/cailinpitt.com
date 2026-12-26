@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Seo } from '../components/Seo'
-import { CurlHint } from '../components/CurlHint'
 import { ListenLinks } from '../components/ListenLinks'
 import { Art, StatTile, TopAlbums, TopArtists, TopTracks } from '../components/ListeningBits'
 import { listeningYears } from '../lib/listeningYears'
@@ -115,7 +114,6 @@ export function Component() {
               ? `${formatNumber(bundle.totalScrobbles)} scrobbles and counting, tracked via Last.fm.`
               : 'What I have on, tracked via Last.fm.'}
           </p>
-          <CurlHint command="curl listening.cailinpitt.com" />
         </header>
 
         {wrappedSeason && <WrappedCallout year={String(new Date().getFullYear())} teaser={wrappedTeaser(bundle?.year)} />}

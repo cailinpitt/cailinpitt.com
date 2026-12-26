@@ -30,15 +30,7 @@ Eight [Cloudflare Workers](https://www.cloudflare.com/products/workers/) do the 
 - **Photos** takes photographs straight off my phone through an iOS Shortcut and kicks off a build. A couple of minutes later the photo is on the site with a page of its own.
 - **Chess** reads my games from [Chess.com](https://www.chess.com)'s public API once an hour — the daily count and rating on the [timeline](/timeline), and the record, openings, and endings on [chess](/chess). The openings, last moves, and endings come from parsing each game's PGN.
 
-The first five are what [listening](/listening), [reading](/reading), [watching](/watching), [moving](/moving), [timeline](/timeline), [guestbook](/guestbook), and the [homepage](/) are built on. Each serves a cached JSON bundle the page fetches in the browser. They also render themselves as text if you aren't visiting from a browser:
-
-```
-curl listening.cailinpitt.com
-curl reading.cailinpitt.com
-curl watching.cailinpitt.com
-curl moving.cailinpitt.com
-curl guestbook.cailinpitt.com
-```
+The first five are what [listening](/listening), [reading](/reading), [watching](/watching), [moving](/moving), [timeline](/timeline), [guestbook](/guestbook), and the [homepage](/) are built on. Each serves a cached JSON bundle the page fetches in the browser.
 
 ## Photographs
 

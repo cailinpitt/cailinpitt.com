@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Seo } from '../components/Seo'
-import { CurlHint } from '../components/CurlHint'
 import { StatTile } from '../components/ListeningBits'
 import { BookCard } from '../components/ReadingBits'
 import { pageSchema } from '../lib/structuredData'
@@ -43,7 +42,6 @@ export function Component() {
         </a>
         {' '}account.
       </p>
-      <CurlHint command="curl reading.cailinpitt.com" />
 
       {error && !bundle ? (
         <p className="reading-error">Could not load reading data right now. Try again later.</p>

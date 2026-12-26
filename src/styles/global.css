@@ -1773,46 +1773,6 @@ h3 {
   margin-bottom: 1.25rem;
 }
 
-/* Advertises a page's terminal view — `curl listening.cailinpitt.com` on
-   /listening, `curl reading.cailinpitt.com` on /reading. */
-.curl-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-top: 1rem;
-  padding: 0.4rem 0.4rem 0.4rem 0.7rem;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--surface);
-  max-width: 100%;
-}
-.curl-hint code {
-  font-family: var(--font-mono);
-  font-size: var(--step--1);
-  white-space: nowrap;
-  overflow-x: auto;
-}
-.curl-prompt {
-  color: var(--muted);
-  margin-right: 0.5rem;
-  user-select: none;
-}
-.curl-hint button {
-  flex: none;
-  font-family: var(--font-sans);
-  font-size: var(--step--1);
-  padding: 0.25rem 0.6rem;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.curl-hint button:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -4658,7 +4618,6 @@ a.comment-name:hover {
   .post-navigation,
   .link-graph,
   .related-posts,
-  .curl-hint,
   .load-more,
   .photo-nav,
   .segmented,

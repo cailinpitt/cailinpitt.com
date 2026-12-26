@@ -99,12 +99,7 @@ change.
 | `GET /now.json` | The newest note alone, for the homepage strip |
 | `GET /feed.xml` | RSS, the 50 newest |
 | `GET /limits.json` | `maxLength`, `pageSize`, `maxPageSize` |
-| `GET /` | The terminal view for `curl`, a redirect to the site for a browser |
-
-```sh
-curl notes.cailinpitt.com          # the feed, in ANSI
-curl notes.cailinpitt.com?T        # …without color
-```
+| `GET /` | 302 (`no-store`) to the site |
 
 **The edge TTL is 30 seconds, shorter than the settled-data endpoints elsewhere**, because the
 whole feature is that a note appears immediately. Writes additionally purge every unparameterized
@@ -120,7 +115,7 @@ purged.
 > that works look identical. Deriving the origin from the incoming request keeps the two sides in
 > agreement, and stays correct on a preview deployment or a `workers.dev` URL. The variant string
 > is part of the key too, so `CACHED_READS` must name exactly the variants the routes pass to
-> `cached()` — including `/` **and** `/notes`, two keys for the one terminal view.
+> `cached()` — a typo here purges nothing.
 
 ## Permalink — `cailinpitt.com/notes/<id>`
 
@@ -133,12 +128,11 @@ straight through with `return fetch(request)` — a same-zone `fetch()` bypasses
 routing layer and goes directly to the configured origin, so this can't loop back into the route
 that dispatched here.
 
-For a path that *is* an id, four audiences:
+For a path that *is* an id, three audiences:
 
 | | |
 |---|---|
 | `?format=json` | `{ note }`, the same shape a Worker read returns. What `fetchNote()` in `src/lib/notes.ts` calls — always against the real `cailinpitt.com` origin, not a relative path, so it works from `localhost` in dev too. Resolves a permalink by id directly instead of paging through `/notes.json` |
-| curl/wget/etc. | The plain-text single-note view (`renderNoteText` in `src/text.ts`) |
 | a link-unfurl bot (`BOT_AGENT`) | Static HTML with real `<meta property="og:...">` tags — `noteHtml()` in `src/index.ts` — so a link shared to Slack/Discord/iMessage/etc. unfurls the note's own text *and* a card image. `og:image` is referenced unconditionally; if the render hasn't finished, the image 404s and the platform shows no thumbnail |
 | anyone else, i.e. a real browser | `302` to `/notes#<id>`, where the note lives inside the interactive feed. User-Agent dependent, so this response is never cached |
 
@@ -151,9 +145,9 @@ a small byline, matching the single-note page), and uploads to R2 at `og/notes/<
 image typically lags the note's text by 30-90 seconds; a failed dispatch costs that one note's
 card, the same non-blocking trade `dispatchBuild` makes.
 
-The JSON and text/HTML variants are cached like everything else here (`caches.default`,
+The JSON and HTML variants are cached like everything else here (`caches.default`,
 30-second TTL), keyed per id since they can't sit in the blanket `CACHED_READS` list —
-`purgeNote()` drops a note's three cached variants explicitly on edit and delete, alongside the
+`purgeNote()` drops a note's two cached variants explicitly on edit and delete, alongside the
 usual `purge()`. Its cache keys are hardcoded to `SITE` rather than taken from the request, unlike
 `purge()`: the permalink only serves on the apex zone, never on this Worker's own `notes.…`
 hostname, and a write typically *arrives* on `notes.…` — using the request's origin here would

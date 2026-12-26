@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS links (
   url      TEXT    NOT NULL,           -- canonical url (tracking params stripped)
   title    TEXT,
   site     TEXT,                       -- og:site_name, else the hostname
-  excerpt  TEXT,                       -- og:description; kept for the terminal view
+  excerpt  TEXT,                       -- og:description; shown on the article card, searchable
   note     TEXT,                       -- why I saved it
   saved_at INTEGER NOT NULL,           -- unix seconds
   -- Re-enrichment (src/enrich.ts): enriched_at null until a fetch found a title.

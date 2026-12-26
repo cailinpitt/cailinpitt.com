@@ -45,7 +45,6 @@ import {
   refreshLookups,
   wakeEnrichment,
 } from './enrich'
-import { renderText, renderYear } from './text'
 import { errorText, instrument, noteError, type CronSummary } from '../../shared/telemetry'
 import { computeOnThisDay, listYears, type OnThisDay } from './year'
 import {
@@ -672,27 +671,8 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   }
 }
 
-// Deliberately narrow: anything not clearly a CLI fetcher gets normal JSON/HTML.
-const CLI_AGENT = /^(curl|wget|httpie|HTTPie|xh|powershell|fetch)\b/i
-
-function wantsText(request: Request, url: URL): boolean {
-  if (url.searchParams.has('format') || url.searchParams.has('json')) return false
-  const ua = request.headers.get('user-agent') ?? ''
-  return CLI_AGENT.test(ua)
-}
-
-// Both builders omit CORS deliberately: it varies by Origin and is applied by
-// withCors() after the cache, so a cached entry stays origin-independent.
-
-function textResponse(body: string): Response {
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': `public, max-age=${EDGE_TTL}`,
-    },
-  })
-}
-
+// Omits CORS deliberately: it varies by Origin and is applied by withCors()
+// after the cache, so a cached entry stays origin-independent.
 function json(body: unknown, maxAge: number): Response {
   return new Response(JSON.stringify(body), {
     headers: {
@@ -706,8 +686,8 @@ function json(body: unknown, maxAge: number): Response {
 // request pays its KV reads (3/bundle caps the free tier ~33k requests/day). It
 // also collapses getBundle()'s cold-KV rebuild to once-per-colo per TTL.
 
-// Not the raw request: the variant is folded into the URL since one path can
-// produce two bodies (`/` is the terminal view for curl, a 404 for browsers).
+// Not the raw request: the variant is folded into the URL so the `period:` and
+// `year-json:` keys can carry `PREFIX` and be invalidated on a blob rebuild.
 // CORS is left off the cached body and re-applied per request instead of being
 // duplicated per Origin.
 const cacheKey = (url: URL, variant: string): Request => {
@@ -749,27 +729,12 @@ export default instrument<Env>('listening', {
 
     const url = new URL(request.url)
     try {
-      // `curl listening.cailinpitt.com` (or /listening) → the terminal view.
-      if ((url.pathname === '/' || url.pathname === '/listening') && wantsText(request, url)) {
-        return cached(url, 'text', ctx, cors, async () =>
-          textResponse(
-            renderText(await getBundle(env), {
-              // ?T disables color, matching wttr.in's convention.
-              color: !url.searchParams.has('T'),
-              window:
-                url.searchParams.get('w') === '30d' || url.searchParams.has('30d') ? '30d' : '7d',
-              offset: Number(env.TZ_OFFSET_SECONDS) || 0,
-            }),
-          ),
-        )
-      }
-      // A bare year — /2025 — is the year in review, in whichever form fits.
+      // A bare year — /2025 — is the year in review: the site's page, or JSON.
       const yearMatch = url.pathname.match(/^\/(\d{4})(\.json)?$/)
       if (yearMatch) {
         const year = Number(yearMatch[1])
         const asJson = Boolean(yearMatch[2])
-        // Mirrors the /listening rule: curl gets text, a browser gets the page.
-        if (!asJson && !wantsText(request, url)) {
+        if (!asJson) {
           return new Response(null, {
             status: 302,
             headers: {
@@ -779,9 +744,8 @@ export default instrument<Env>('listening', {
             },
           })
         }
-        // Straight off the period blob, same as /p/y/<year> — kept as an alias
-        // since `curl listening.cailinpitt.com/2025` is a published address.
-        return cached(url, `${asJson ? 'year-json' : 'year-text'}:${PREFIX}`, ctx, cors, async () => {
+        // Straight off the period blob, same as /p/y/<year> — kept as an alias.
+        return cached(url, `year-json:${PREFIX}`, ctx, cors, async () => {
           const review = await readJSON<PeriodStats>(env, blobKey('y', String(year)))
           if (!review) {
             return new Response(`${year} is not built yet\n`, {
@@ -790,9 +754,7 @@ export default instrument<Env>('listening', {
             })
           }
           const ttl = review.complete ? ARCHIVE_EDGE_TTL * 24 : EDGE_TTL * 5
-          return asJson
-            ? json(review, ttl)
-            : textResponse(renderYear(review, !url.searchParams.has('T')))
+          return json(review, ttl)
         })
       }
       // Period blobs are read-only by construction: a missing blob is a 404,
@@ -843,8 +805,6 @@ export default instrument<Env>('listening', {
       }
 
       // Same paths in a browser get redirected to the real page instead of a 404.
-      // 302 + no-store deliberately: this response is UA-dependent, so a shared
-      // cache could later replay the terminal view to a browser.
       if (url.pathname === '/' || url.pathname === '/listening') {
         return new Response(null, {
           status: 302,

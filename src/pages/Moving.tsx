@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Seo } from '../components/Seo'
-import { CurlHint } from '../components/CurlHint'
 import { MovingRow } from '../components/MovingBits'
 import { fetchDuringCounts } from '../lib/listening'
 import { pageSchema } from '../lib/structuredData'
@@ -49,7 +48,6 @@ export function Component() {
 
       <h1>Moving</h1>
       <p>Workouts and scooter rides, logged as they happen.</p>
-      <CurlHint command="curl moving.cailinpitt.com" />
 
       {error && !bundle ? (
         <p className="moving-error">Could not load activity data right now. Try again later.</p>

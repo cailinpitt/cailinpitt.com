@@ -4,12 +4,12 @@ The API behind [cailinpitt.com/moving](https://cailinpitt.com/moving). Bike ride
 sessions come from the Strava API; D1 stores them and a cron every 10 minutes pulls anything new.
 
 Sibling of `worker-watching`, shaped like it — same CORS rules, same edge-cached bundle, same
-`curl` text view, same admin-token `/sync`. No R2: activities carry no art.
+admin-token `/sync`. No R2: activities carry no art.
 
 ## Nothing user-facing names Strava
 
-The page, nav, terminal view, and row copy avoid naming where this comes from — a deliberate
-product decision. Keep it in mind when editing `src/text.ts` or anything under `src/` in the site.
+The page, nav, and row copy avoid naming where this comes from — a deliberate
+product decision. Keep it in mind when editing anything under `src/` in the site.
 Comments and this file say Strava freely.
 
 ## Why the API, and what it costs
@@ -95,8 +95,7 @@ per pass. A fallback for when the export isn't available; prefer the export.
 | --- | --- |
 | `GET /moving.json` | The bundle: first page of activities, plus totals |
 | `GET /activities?cursor=&limit=&kind=` | Older activities, newest first |
-| `GET /now.json` | The last activity, for the terminal and the /now bar |
-| `GET /` with a CLI user-agent | The text view (`curl moving.cailinpitt.com`) |
+| `GET /now.json` | The last activity, for the /now bar |
 | `POST /sync` | Runs the pull. Needs `Authorization: Bearer $ADMIN_TOKEN` |
 | `POST /activities` | Adds one scooter ride (see below). Same bearer token |
 | `POST /scooter` | Updates the scooter's lifetime odometer. Same bearer token |
@@ -182,8 +181,7 @@ curl -X POST -H "Authorization: Bearer $MOVING_ADMIN_TOKEN" \
   either is read — Strava omits the values entirely on an activity without one, so this costs no
   extra API requests.
 - **Both figures are labelled.** A row reads "145 avg · 178 max" behind a heart, since an
-  unlabelled bpm number is ambiguous. The page draws a `♥` glyph; the terminal view draws `<3`,
-  since that output lands in whatever encoding the reader's terminal uses. `max` renders only when
+  unlabelled bpm number is ambiguous. `max` renders only when
   present; a row can carry one without the other.
 - **`name` and `commute` are stored but not served.** The log renders a summary built from the
   numbers instead.

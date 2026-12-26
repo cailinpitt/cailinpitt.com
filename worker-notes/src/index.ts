@@ -22,7 +22,6 @@ import {
   type Note,
 } from './store'
 import { scrapeLink } from './linkcard'
-import { renderNoteText, renderText, TEXT_ROWS } from './text'
 import { clean, MAX_LENGTH, validate, type LinkFields } from './validate'
 import { instrument, noteError } from '../../shared/telemetry'
 
@@ -129,11 +128,6 @@ const CACHED_READS: [path: string, variant: string][] = [
   ['/now.json', 'now'],
   ['/notes/hashtags.json', 'hashtags'],
   ['/feed.xml', 'feed'],
-  // The terminal view answers on two paths and caches under each separately,
-  // since the path is part of the key. Purging only one leaves `curl` on the
-  // other showing a feed without the new note in it.
-  ['/', 'text'],
-  ['/notes', 'text'],
 ]
 
 // Without this, opening /notes on another device right after publishing could
@@ -168,7 +162,6 @@ function purgeNote(ctx: ExecutionContext, id: string): void {
   ctx.waitUntil(
     Promise.all([
       caches.default.delete(cacheKey(jsonUrl, 'note-json')),
-      caches.default.delete(cacheKey(bare, 'note-text')),
       caches.default.delete(cacheKey(bare, 'note-html')),
     ]),
   )
@@ -183,13 +176,6 @@ function authorized(request: Request, secret: string | undefined): boolean {
   let diff = 0
   for (let i = 0; i < token.length; i++) diff |= token.charCodeAt(i) ^ secret.charCodeAt(i)
   return diff === 0
-}
-
-const CLI_AGENT = /^(curl|wget|httpie|HTTPie|xh|powershell|fetch)\b/i
-
-function wantsText(request: Request, url: URL): boolean {
-  if (url.searchParams.has('format') || url.searchParams.has('json')) return false
-  return CLI_AGENT.test(request.headers.get('user-agent') ?? '')
 }
 
 // Link-unfurl bots — the audience the permalink's static HTML exists for. Most
@@ -477,9 +463,9 @@ function noteHtml(note: Note): string {
   ].join('\n')
 }
 
-// cailinpitt.com/notes/<id> — the permalink. Four audiences: ?format=json (the
-// site's own /notes page resolving by id), curl/wget (plain text), a link-
-// unfurl bot (noteHtml()), or a real browser (redirected to /notes#<id>).
+// cailinpitt.com/notes/<id> — the permalink. Three audiences: ?format=json (the
+// site's own /notes page resolving by id), a link-unfurl bot (noteHtml()), or a
+// real browser (redirected to /notes#<id>).
 async function permalink(
   request: Request,
   env: Env,
@@ -492,22 +478,6 @@ async function permalink(
     return await cached(url, 'note-json', ctx, cors, async () => {
       const note = await getNote(env.DB, id)
       return note ? json({ note }, EDGE_TTL) : jsonNoStore({ id, error: 'no such note' }, 404, cors)
-    })
-  }
-
-  if (wantsText(request, url)) {
-    return await cached(url, 'note-text', ctx, cors, async () => {
-      const note = await getNote(env.DB, id)
-      if (!note) return new Response('Not found', { status: 404, headers: cors })
-      return cachedResponse(
-        renderNoteText(note, {
-          color: !url.searchParams.has('T'),
-          offset: Number(env.TZ_OFFSET_SECONDS) || 0,
-          site: SITE,
-        }),
-        'text/plain; charset=utf-8',
-        EDGE_TTL,
-      )
     })
   }
 
@@ -641,25 +611,7 @@ export default instrument<Env>('notes', {
         )
       }
 
-      // `curl notes.cailinpitt.com` → the terminal view; a browser on the same
-      // path gets the redirect below instead.
-      if ((url.pathname === '/' || url.pathname === '/notes') && wantsText(request, url)) {
-        return await cached(url, 'text', ctx, cors, async () =>
-          cachedResponse(
-            renderText(await listNotes(env.DB, { limit: TEXT_ROWS }), {
-              // ?T disables color, matching wttr.in's convention.
-              color: !url.searchParams.has('T'),
-              offset: Number(env.TZ_OFFSET_SECONDS) || 0,
-              site: SITE,
-            }),
-            'text/plain; charset=utf-8',
-            EDGE_TTL,
-          ),
-        )
-      }
-
-      // Same paths in a browser: the real page, not a 404. 302 + no-store since
-      // this is UA-dependent — a cached redirect could later break `curl` here.
+      // Same paths in a browser: the real page, not a 404.
       if (url.pathname === '/' || url.pathname === '/notes') {
         return new Response(null, {
           status: 302,

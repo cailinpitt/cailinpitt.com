@@ -73,5 +73,4 @@ Point the site at it with `VITE_COMMENTS_API=http://localhost:8788 npm run dev`.
 
 - Scoped by `post_path`; rate limits and admin listing still run across all posts.
 - No `location` field.
-- No curl/text view — there's no single page to browse from a terminal.
 - Same Turnstile widget as the guestbook — one site key covers the domain.

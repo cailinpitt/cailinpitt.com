@@ -14,7 +14,6 @@ import {
   fetchActivitiesOnDate,
   fetchWindows,
 } from './store'
-import { renderText } from './text'
 import { errorText, instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 const EDGE_TTL = 300
@@ -72,23 +71,6 @@ function json(body: unknown, ttl: { browser: number; edge: number }): Response {
       'cache-control':
         `public, max-age=${ttl.browser}, s-maxage=${ttl.edge}` +
         `, stale-while-revalidate=${ttl.edge}`,
-    },
-  })
-}
-
-const CLI_AGENT = /^(curl|wget|httpie|HTTPie|xh|powershell|fetch)\b/i
-
-function wantsText(request: Request, url: URL): boolean {
-  if (url.searchParams.has('format') || url.searchParams.has('json')) return false
-  const ua = request.headers.get('user-agent') ?? ''
-  return CLI_AGENT.test(ua)
-}
-
-function textResponse(body: string): Response {
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': `public, max-age=${EDGE_TTL}`,
     },
   })
 }
@@ -156,18 +138,6 @@ export default instrument<Env>('moving', {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors })
 
     try {
-      if ((url.pathname === '/' || url.pathname === '/moving') && wantsText(request, url)) {
-        const year = localYear(Number(env.TZ_OFFSET_SECONDS) || 0)
-        return cached(url, 'text', ctx, cors, async () =>
-          textResponse(
-            renderText(await buildBundle(env.DB, year), {
-              color: !url.searchParams.has('T'),
-              year,
-            }),
-          ),
-        )
-      }
-
       // Runs the pull on demand. `?backfill=1` walks backwards into the archive
       // instead, a few pages per call; `?refresh=1&page=N` re-pulls history that
       // is already stored, to correct it — see PAGE_BUDGET in sync.ts.
@@ -293,9 +263,6 @@ export default instrument<Env>('moving', {
         )
       }
 
-      // 302 and no-store: this response is User-Agent dependent now that the
-      // terminal view shares the path, so a cached permanent redirect could be
-      // replayed to a client that wanted the text.
       if (url.pathname === '/' || url.pathname === '/moving') {
         return new Response(null, {
           status: 302,

@@ -22,7 +22,6 @@ import {
 } from './store'
 import { sendPing } from './ping'
 import { entryPing } from './pingMessage'
-import { renderText, TEXT_ROWS } from './text'
 import { verifyTurnstile } from './turnstile'
 import { LIMITS, validate } from './validate'
 import { instrument, noteError } from '../../shared/telemetry'
@@ -67,17 +66,8 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   }
 }
 
-// The cached builders deliberately omit CORS: it varies by Origin and is applied
-// by withCors() after the cache, so a cached entry stays origin-independent.
-
-function textResponse(body: string): Response {
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': `public, max-age=${EDGE_TTL}`,
-    },
-  })
-}
+// json() omits CORS deliberately: it varies by Origin and is applied by withCors()
+// after the cache, so a cached entry stays origin-independent.
 
 function json(body: unknown, maxAge: number): Response {
   return new Response(JSON.stringify(body), {
@@ -139,13 +129,6 @@ function authorized(request: Request, secret: string | undefined): boolean {
   let diff = 0
   for (let i = 0; i < token.length; i++) diff |= token.charCodeAt(i) ^ secret.charCodeAt(i)
   return diff === 0
-}
-
-const CLI_AGENT = /^(curl|wget|httpie|HTTPie|xh|powershell|fetch)\b/i
-
-function wantsText(request: Request, url: URL): boolean {
-  if (url.searchParams.has('format') || url.searchParams.has('json')) return false
-  return CLI_AGENT.test(request.headers.get('user-agent') ?? '')
 }
 
 interface SignPayload {
@@ -278,19 +261,6 @@ export default instrument<Env>('guestbook', {
           : jsonNoStore({ id, error: 'no such entry' }, 404, cors)
       }
 
-      // curl → terminal view, checked before the browser redirect below.
-      if ((url.pathname === '/' || url.pathname === '/guestbook') && wantsText(request, url)) {
-        return cached(url, 'text', ctx, cors, async () =>
-          textResponse(
-            renderText(await listEntries(env.DB, { limit: TEXT_ROWS }), {
-              // ?T disables color, matching wttr.in's convention.
-              color: !url.searchParams.has('T'),
-              offset: Number(env.TZ_OFFSET_SECONDS) || 0,
-            }),
-          ),
-        )
-      }
-
       if (url.pathname === '/guestbook.json') {
         return cached(url, 'json', ctx, cors, async () =>
           json(
@@ -311,8 +281,6 @@ export default instrument<Env>('guestbook', {
         )
       }
 
-      // 302 + no-store: this response is User-Agent dependent (terminal view
-      // shares the path), so a cached redirect could break `curl` for this URL.
       if (url.pathname === '/' || url.pathname === '/guestbook') {
         return new Response(null, {
           status: 302,

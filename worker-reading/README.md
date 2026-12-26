@@ -24,7 +24,6 @@ Backs [`cailinpitt.com/reading`](https://cailinpitt.com/reading) and
 | `src/annotate.ts` | make a stored copy readable on its own (`<base>` + banner) — pure, no worker bindings |
 | `src/images.ts` | mirrors covers + article social cards into R2 |
 | `src/store.ts` | D1 reads for the bundle and article/link pagination |
-| `src/text.ts` | the `curl reading.cailinpitt.com` view |
 | `schema.sql` | `books`, `articles`, `links`, `stats` (apply `schema-v6.sql`, `schema-v7.sql`, and `schema-v8.sql` to an existing DB) |
 
 ## Endpoints
@@ -38,7 +37,7 @@ Backs [`cailinpitt.com/reading`](https://cailinpitt.com/reading) and
 | `GET /links?from=&to=` | — | links in a unix-seconds range |
 | `GET /articles?q=&site=` `GET /links?q=&site=` | — | filtered pages (combine with `cursor`). `q`: every word must appear in the title, excerpt, note, or url. `site`: a hostname, `www.` ignored |
 | `GET /stats?kind=articles\|links` | — | total, this year, saves per week (26 weeks), top 10 sites, busiest weekday, longest daily streak. Edge-cached for an hour |
-| `GET /` or `/reading` | — | terminal view for CLI user-agents, else a 302 (`no-store`) |
+| `GET /` or `/reading` | — | 302 (`no-store`) to the site |
 | `GET /archive/<id>` | — | the first-party copy of a saved page, annotated (`<base>` + banner). Served even if the row was deleted — the R2 object carries the url and save date. 404 when there's no copy |
 | `POST /ingest` | `Bearer INGEST_TOKEN` | save a url. `{"kind":"link"}` → `links`, otherwise `articles` |
 | `PATCH /ingest` | `Bearer INGEST_TOKEN` | set/extend the note; `{"kind":…}` moves the row between tables |
@@ -407,23 +406,6 @@ curl -sI https://reading.cailinpitt.com/archive/<id> | head -1   # want: 200
 
 `annotateHtml` (the `<base>` + banner surgery) and the site's `savedHref` resolution are covered
 by `tests/reading-archive.test.ts`.
-
-## Terminal view
-
-```bash
-curl reading.cailinpitt.com     # color
-curl reading.cailinpitt.com?T   # no color
-```
-
-A 72-column ANSI page. Dispatch rules match the listening worker's — see
-[`worker-listening/README.md`](../worker-listening/README.md#terminal-view). Shows what you're
-reading now (falling back to the last book finished, so the top is never blank between books),
-this year and all-time counts, the last 8 books finished with ratings, the last 8 articles, and
-the last 8 links — the two lists grouped by day.
-
-The renderer copies the listening worker's helpers (`clip`, `fit`, `ink`, `stars`) rather than
-sharing a module — the two Workers are separate packages with separate deploys, and a shared
-package would couple them for ~60 lines of string padding.
 
 ## R2
 

@@ -7,7 +7,6 @@
 
 import { sync } from './sync'
 import { FILM_PAGE, buildBundle, buildNow, fetchFilms, fetchFilmsOnDate } from './store'
-import { renderText } from './text'
 import { instrument, noteError, type CronSummary } from '../../shared/telemetry'
 
 /** Edge-cache lifetime. The underlying data changes daily at most. */
@@ -69,25 +68,6 @@ function json(body: unknown, ttl: { browser: number; edge: number }): Response {
   })
 }
 
-// Deliberately narrow: anything not clearly a CLI fetcher gets the normal redirect.
-const CLI_AGENT = /^(curl|wget|httpie|HTTPie|xh|powershell|fetch)\b/i
-
-function wantsText(request: Request, url: URL): boolean {
-  if (url.searchParams.has('format') || url.searchParams.has('json')) return false
-  const ua = request.headers.get('user-agent') ?? ''
-  return CLI_AGENT.test(ua)
-}
-
-/** Like json(): omits CORS so the cached entry stays origin-independent. */
-function textResponse(body: string): Response {
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': `public, max-age=${EDGE_TTL}`,
-    },
-  })
-}
-
 function withCors(res: Response, cors: Record<string, string>): Response {
   const out = new Response(res.body, res)
   for (const [k, v] of Object.entries(cors)) out.headers.set(k, v)
@@ -132,20 +112,6 @@ export default instrument<Env>('watching', {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors })
 
     try {
-      // curl → terminal view, checked before the browser redirect below.
-      if ((url.pathname === '/' || url.pathname === '/watching') && wantsText(request, url)) {
-        const year = localYear(Number(env.TZ_OFFSET_SECONDS) || 0)
-        return cached(url, 'text', ctx, cors, async () =>
-          textResponse(
-            renderText(await buildBundle(env.DB, year), {
-              // ?T disables color, matching wttr.in's convention.
-              color: !url.searchParams.has('T'),
-              year,
-            }),
-          ),
-        )
-      }
-
       // Runs the sync on demand — for the poster backfill (see MIRROR_BUDGET)
       // and to pick up a film without waiting for the cron. `?recompute=1` just
       // rebuilds the totals from the archive, no Letterboxd call — for after a
@@ -189,7 +155,7 @@ export default instrument<Env>('watching', {
         )
       }
 
-      // Small payload for the terminal — see buildNow().
+      // Small payload for the now bar — see buildNow().
       if (url.pathname === '/now.json') {
         return cached(url, 'now', ctx, cors, async () => json(await buildNow(env.DB), LIVE_TTL))
       }
@@ -209,8 +175,6 @@ export default instrument<Env>('watching', {
         })
       }
 
-      // 302 + no-store: this response is User-Agent dependent (terminal view
-      // shares the path), so a cached redirect could break `curl` for this URL.
       if (url.pathname === '/' || url.pathname === '/watching') {
         return new Response(null, {
           status: 302,

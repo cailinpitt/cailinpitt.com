@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CurlHint } from '../components/CurlHint'
 import { GuestbookForm } from '../components/GuestbookForm'
 import { Seo } from '../components/Seo'
 import { formatNumber, formatRelative } from '../lib/datetime'
@@ -93,7 +92,6 @@ export function Component() {
       <p>
         👋 Say hello!
       </p>
-      <CurlHint command="curl guestbook.cailinpitt.com" />
 
       <GuestbookForm onSigned={onSigned} />
 

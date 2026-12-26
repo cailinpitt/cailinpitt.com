@@ -338,9 +338,9 @@ filled from `artists.first_uts` by `markNewEntries()`. Conflating them contradic
 section, which means first-ever play.
 
 **Aggregation happens on the cron, never on a request** — this is what makes it affordable. A
-period endpoint reads a finished KV blob or 404s. `/<year>` and `/<year>.json` on the Worker are
-aliases for the same blob, so `curl listening.cailinpitt.com/2025` shows the same year the site
-does, genres and listening time included — no second, per-cache-miss D1 aggregation path. Nothing a
+period endpoint reads a finished KV blob or 404s. `/<year>.json` on the Worker is an alias for the
+same blob — the same year the site does, genres and listening time included, not a second,
+per-cache-miss D1 aggregation path. `/<year>` itself redirects to the site's year page. Nothing a
 visitor can do causes a D1 scan, so cost is flat regardless of traffic.
 
 - Week keys are **ISO weeks** (Monday-start, `2026-W32`). The `/listening` heatmap is Sunday-start,
@@ -402,7 +402,6 @@ articles I read and kept, with card art. Owned by `worker-reading/`.
   social card. Saved from an iOS/macOS Shortcut or a desktop bookmarklet.
 - **Images** mirror into the photos R2 bucket under `images/reading/`, protected from
   `images:prune` by `PROTECTED_PREFIXES`.
-- **Terminal view:** `curl reading.cailinpitt.com`; `?T` disables color.
 - Check the Hardcover query without deploying: `npm run reading:probe` (needs `HARDCOVER_TOKEN`).
 - API base: `VITE_READING_API` (default `https://reading.cailinpitt.com`).
 - Setup and testing: [`worker-reading/README.md`](../worker-reading/README.md)
@@ -446,7 +445,6 @@ watched. Owned by `worker-watching/`.
   entry under `/<member>/`.
 - **Images** mirror into the photos R2 bucket under `images/watching/`, protected from
   `images:prune` by `PROTECTED_PREFIXES`.
-- **Terminal view:** `curl watching.cailinpitt.com`; `?T` disables color.
 - Run the sync now: `npm run watching:sync` (`-- --posters` loops until poster mirroring is done).
 - API base: `VITE_WATCHING_API` (default `https://watching.cailinpitt.com`).
 - Setup and testing: [`worker-watching/README.md`](../worker-watching/README.md)
@@ -498,9 +496,8 @@ per-game log — at ~16k games, aggregates are the only useful view. Owned by `w
 `/moving` is a day-by-day log of bike rides and lifting sessions, one line each — "Biked 10.1
 miles", "Lifted for 43m". Owned by `worker-moving/`.
 
-- **Nothing user-facing names the source.** The page, nav, terminal view, and row copy don't say
-  where the data comes from; the Worker and these docs say Strava freely. Keep that in mind when
-  editing copy.
+- **Nothing user-facing names the source.** The page, nav, and row copy don't say where the data
+  comes from; the Worker and these docs say Strava freely. Keep that in mind when editing copy.
 - **Activities sync from the Strava API** every 30 minutes, asking only for the last week plus a
   7-day overlap so renames and late manual entries land. Standard Tier access requires an active
   Strava subscription as of June 2026, and downstream relays are now barred from serving Strava
@@ -524,7 +521,6 @@ miles", "Lifted for 43m". Owned by `worker-moving/`.
   number is ambiguous. The columns are nullable; zero means no reading. Adding it to an existing
   database needs `worker-moving/schema-v2.sql` then one `npm run moving:sync -- --refresh` to fill
   in history — the incremental sync only rewrites the last week.
-- **Terminal view:** `curl moving.cailinpitt.com`; `?T` disables color.
 - Run the sync now: `npm run moving:sync` (`-- --refresh` re-pulls history).
 - API base: `VITE_MOVING_API` (default `https://moving.cailinpitt.com`).
 - Setup and testing: [`worker-moving/README.md`](../worker-moving/README.md)
@@ -551,7 +547,6 @@ accepts **public writes**.
   10/day), and a global 60/hour breaker. Turnstile fails closed, so an outage makes the guestbook
   read-only, not open. Its script loads only once someone starts typing.
 - **Deleting returns that IP's hourly quota**, since the limit counts rows.
-- **Terminal view:** `curl guestbook.cailinpitt.com`.
 - API base: `VITE_GUESTBOOK_API` (default `https://guestbook.cailinpitt.com`). The Turnstile
   **site** key is public and lives in both `src/lib/guestbook.ts` and
   `worker-guestbook/wrangler.jsonc` — keep them in sync.
@@ -719,7 +714,6 @@ note needs to be a real page, it's a post, and belongs in `content/blog/`.
   `/feed.xml` so an essay subscriber isn't opted into notes. `scripts/generate-rss.mjs` couldn't
   build it anyway — it lifts prerendered HTML, and notes have none. `/notes` advertises both feeds
   in its `<head>`.
-- **Terminal view:** `curl notes.cailinpitt.com`; `?T` disables color.
 - Also appears on the homepage (newest note) and as an eighth stream on [/timeline](#timeline).
 - API base: `VITE_NOTES_API` (default `https://notes.cailinpitt.com`).
 - Setup, the API, and the iOS Shortcut recipe: [`worker-notes/README.md`](../worker-notes/README.md)

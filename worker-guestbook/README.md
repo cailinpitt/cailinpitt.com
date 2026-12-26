@@ -9,7 +9,6 @@ site that accepts **writes from the public**.
 | `src/validate.ts` | every rule about what a stranger may type |
 | `src/turnstile.ts` | siteverify call |
 | `src/store.ts` | all D1 access (list, insert, delete, rate-limit counts) |
-| `src/text.ts` | the `curl guestbook.cailinpitt.com` view |
 | `src/hash.ts` | salted IP hashing + entry ids |
 | `schema.sql` | the single `entries` table |
 
@@ -19,8 +18,7 @@ site that accepts **writes from the public**.
 |---|---|---|
 | `GET /guestbook.json?before=&limit=` | — | edge, 30s |
 | `GET /limits.json` | — | edge, 1 day |
-| `GET /` (curl user-agent) | — | edge, 30s — text view |
-| `GET /` (browser) | — | 302 to the site page |
+| `GET /` | — | 302 (`no-store`) to the site page |
 | `POST /entries` | Turnstile + origin + rate limits | never |
 | `GET /admin/entries?limit=` | `Bearer ADMIN_TOKEN` | never |
 | `DELETE /entries/:id` | `Bearer ADMIN_TOKEN` | never |
@@ -114,9 +112,8 @@ existing rows no longer hash to anything a new request matches.
 Stored text is exactly what someone typed, minus control and format characters. The page renders
 entries as React text nodes, never as markup, so a stored `<script>` renders as visible text.
 
-Escaping matters in the terminal too: `src/text.ts` strips control characters before printing,
+Escaping matters in `scripts/guestbook.mjs` too: it strips control characters before printing,
 since a raw byte stream could carry ANSI sequences that repaint a reader's screen.
-`scripts/guestbook.mjs` does the same.
 
 Links carry `rel="nofollow ugc noopener noreferrer"`.
 

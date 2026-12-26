@@ -323,11 +323,6 @@ LISTENING_API=http://127.0.0.1:8787 npm run listening:bake
 node scripts/backfill-listening.mjs
 cd worker-listening
 wrangler d1 execute cailinpitt-listening --remote --file=../scripts/backfill.sql
-
-# terminal view
-curl listening.cailinpitt.com
-curl listening.cailinpitt.com?T        # no color
-curl listening.cailinpitt.com?w=30d
 ```
 
 Inspect D1:
@@ -465,10 +460,6 @@ npx wrangler d1 execute cailinpitt-reading --remote \
   --command "SELECT url, title, note, saved_at FROM links ORDER BY saved_at DESC LIMIT 5"
 ```
 
-```bash
-curl reading.cailinpitt.com            # terminal view; ?T for no color
-```
-
 ## Chess
 
 ```bash
@@ -535,10 +526,6 @@ Starting the archive over is safe — everything is re-derivable from the feed p
 ```bash
 npx wrangler d1 execute cailinpitt-watching --remote --command "DROP TABLE films"
 npm run schema:remote                  # from worker-watching/
-```
-
-```bash
-curl watching.cailinpitt.com           # terminal view; ?T for no color
 ```
 
 ## Concerts
@@ -622,10 +609,6 @@ npm run schema:remote                  # from worker-moving/
 Dropping the whole database rather than the table also drops the `auth` row; the refresh token then
 has to be re-seeded from `STRAVA_REFRESH_TOKEN`.
 
-```bash
-curl moving.cailinpitt.com             # terminal view; ?T for no color
-```
-
 ## Notes (the microblog)
 
 Publishing is a page, not a command: **<https://cailinpitt.com/notes/compose>** on a computer, or
@@ -653,8 +636,6 @@ curl -X PATCH https://notes.cailinpitt.com/notes/<id> \
 curl -X DELETE https://notes.cailinpitt.com/notes/<id> -H "authorization: Bearer $TOKEN"
 
 # read
-curl notes.cailinpitt.com                  # terminal view
-curl notes.cailinpitt.com?T                # …without color
 curl notes.cailinpitt.com/notes.json
 curl notes.cailinpitt.com/feed.xml         # RSS (separate from the site's /feed.xml)
 ```
@@ -678,7 +659,6 @@ Rotating `PUBLISH_TOKEN` signs out every device; use it to revoke a lost phone.
 npm run guestbook:list                    # 50 newest, with ids
 npm run guestbook:list -- --limit 200
 npm run guestbook:rm -- <id> [<id> ...]   # immediate and permanent
-curl guestbook.cailinpitt.com             # terminal view
 ```
 
 Needs `GUESTBOOK_ADMIN_TOKEN` in `.env`, matching the Worker's `ADMIN_TOKEN`.

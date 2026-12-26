@@ -5,7 +5,7 @@ Letterboxd diary RSS feed; D1 stores them, R2 holds mirrored poster art, and an 
 the feed.
 
 Sibling of `worker-reading`, shaped like it — same CORS rules, same edge-cached bundle, same
-`curl` text view, same admin-token `/sync`.
+admin-token `/sync`.
 
 ## Why RSS
 
@@ -76,8 +76,7 @@ RSS feed. Those cards render the placeholder with no data to fix it from.
 | --- | --- |
 | `GET /watching.json` | The bundle: first page of films, plus totals |
 | `GET /films?cursor=&limit=` | Older films, newest first |
-| `GET /now.json` | The last film logged, for the terminal |
-| `GET /` with a CLI user-agent | The text view (`curl watching.cailinpitt.com`) |
+| `GET /now.json` | The last film logged, for the now bar |
 | `POST /sync` | Runs the pull. Needs `Authorization: Bearer $ADMIN_TOKEN` |
 
 ## Notes on the data

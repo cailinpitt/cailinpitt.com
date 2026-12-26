@@ -8,7 +8,6 @@ into D1 on a cron and serves a precomputed JSON bundle from KV.
 | `src/index.ts` | `scheduled` (cron ingest + recompute) and `fetch` (read API) |
 | `src/lastfm.ts` | Last.fm `user.getRecentTracks` client |
 | `src/stats.ts` | D1 → stat windows, heatmap, daily logs |
-| `src/text.ts` | the `curl listening.cailinpitt.com` view |
 | `schema.sql` | the `scrobbles` table |
 
 ## Endpoints
@@ -23,11 +22,10 @@ into D1 on a cron and serves a precomputed JSON bundle from KV.
 - `GET /during?from=<uts>&to=<uts>` — tracks played in a window; powers /moving's per-activity
   soundtrack
 - `GET /periods.json` — which period blobs exist, for the navigator and the build-time bake
-- `GET /` or `/listening` — terminal view for CLI user-agents, else a 302 to the site
+- `GET /` or `/listening` — a 302 to the site
 
-`/<year>` and `/<year>.json` are aliases for `/p/y/<year>.json`. `curl
-listening.cailinpitt.com/2025` keeps working, but it's no longer a second implementation computed
-from D1 on request.
+`/<year>.json` is an alias for `/p/y/<year>.json` — the same blob, not a second
+implementation computed from D1 on request. `/<year>` redirects to the site's year page.
 
 ### Period blobs are read-only
 
@@ -256,42 +254,18 @@ it, and the cron only rewrites on a real change.
 
 Cloudflare doesn't cache Worker-generated responses on its own, so every request used to execute
 the Worker and pay 3 KV reads — capping the free tier at ~33k requests/day (100k ÷ 3), below the
-100k Workers limit. `/listening.json`, `/days` and the terminal view now go through
+100k Workers limit. `/listening.json`, `/days` and the period reads now go through
 `caches.default` with a 60s TTL.
 
 Two things the cache key must account for:
 
-- **The variant is folded into the key URL**, since one path produces two bodies — `/` is the
-  terminal view for curl and a 302 for browsers.
+- **The variant is folded into the key URL** — the `period:` and `year-json:` keys carry
+  `PREFIX`, so a blob rebuild invalidates the edge along with KV.
 - **CORS headers are never stored.** They vary by `Origin`, so the cached body is
   origin-independent and `withCors()` re-applies the right header per request. Storing them would
   serve one visitor's `access-control-allow-origin` to everyone behind that cache entry.
 
 `/now.json` is uncached: one KV read, and it's the one endpoint whose staleness is visible.
-
-## Terminal view
-
-```bash
-curl listening.cailinpitt.com          # 7-day window, color
-curl listening.cailinpitt.com?T        # no color
-curl listening.cailinpitt.com?w=30d    # 30-day window
-```
-
-The wttr.in trick: an 80-column ANSI page instead of JSON. Dispatch is on User-Agent (`curl`,
-`wget`, `httpie`, `xh`, …) and only on `/` and `/listening` — `*.json` paths always return JSON, so
-scripts piping into `jq` are unaffected. Color is on by default because curl can't tell the server
-it's a TTY; `?T` opts out.
-
-A browser on those paths gets a **302 with `no-store`** — not permanent or shared-cacheable, since
-the response varies by User-Agent and a cached redirect could be replayed to a client that wanted
-the terminal view. Only the text variant is written to the edge cache, keyed `__variant=text`.
-
-Two rendering details that are easy to regress:
-
-- Pad with `fit()` only for columns with something to their right. On a line's last field the
-  padding lands *inside* the ANSI color wrap, where `trimEnd()` can't reach it.
-- The 30-day sparkline takes `max(heatmap, recentDays)` per day. The heatmap recomputes every 6h,
-  so on its own it draws today as empty.
 
 ## Timezone
 

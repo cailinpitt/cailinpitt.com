@@ -53,7 +53,6 @@ const bold = (s) => `\x1b[1m${s}\x1b[0m`
 /**
  * Entries are written by strangers and this prints them straight into a
  * terminal, so strip anything that could move the cursor or repaint the screen.
- * The Worker's own text view does the same — see worker-guestbook/src/text.ts.
  */
 const safe = (s) => String(s ?? '').replace(/\p{Cc}|\p{Cf}/gu, ' ')
 

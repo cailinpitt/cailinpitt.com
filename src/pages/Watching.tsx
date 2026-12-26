@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Seo } from '../components/Seo'
-import { CurlHint } from '../components/CurlHint'
 import { StatTile } from '../components/ListeningBits'
 import { FilmCard } from '../components/WatchingBits'
 import { pageSchema } from '../lib/structuredData'
@@ -47,7 +46,6 @@ export function Component() {
         Films I have watched, logged on Letterboxd. Ratings are out of five, halves
         included.
       </p>
-      <CurlHint command="curl watching.cailinpitt.com" />
 
       {error && !bundle ? (
         <p className="watching-error">Could not load watching data right now. Try again later.</p>
